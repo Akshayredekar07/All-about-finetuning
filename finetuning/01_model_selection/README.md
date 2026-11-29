@@ -1,7 +1,5 @@
 # **Stage 01: Base-Model Selection**
 
-*Date: 28 Nov 2026. Nothing is trained here. The only output is a decision record that picks one base model and defends it on capability, license, memory footprint and tooling support.*
-
 ## **1. The Rule**
 
 Pick one tier A model for fast loops and one tier B model as the real target.

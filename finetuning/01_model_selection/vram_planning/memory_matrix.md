@@ -1,7 +1,5 @@
 # **Memory Matrix**
 
-*Stage 01. Date checked: 28 Nov 2026. Figures come from the model notes in `models/`. Rule from `memory_formulas.md`: weights are $N \times b$ with $N$ the total parameters, and active parameters lower compute, not memory.*
-
 ## **1. How to Read It**
 
 A **need** is a figure a vendor quotes. A **peak** is a measured number at a stated sequence length. A peak is worth more than a need.
