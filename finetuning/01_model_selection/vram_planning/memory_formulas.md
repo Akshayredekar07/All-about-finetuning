@@ -201,8 +201,8 @@ For Inkling 2 Mini, about 27.3 GB needs at least 28.3 GB of VRAM, so a 24 GB car
 The script for this note is `vram_planning/estimate_vram.py`. Set `MY_GPU_GB` at the top of the file to run the fit check for your card.
 
 
-| Source | Used for | Date |
-|---|---|---|
-| Inkling 2 Mini, see models/inkling.md | Parameters, 53 GB, 20 GB, 22 GB and 25.7 GiB | 28 Nov 2026 |
-| Muse Glimmer, see models/glimmer.md | 56 GB and 21 GB | 28 Nov 2026 |
-| Gemma 4, see models/gemma.md | 17.5 GB and 69.9 GB | 28 Nov 2026 |
+| Source | Used for |
+|---|---|
+| Inkling 2 Mini, see models/inkling.md | Parameters, 53 GB, 20 GB, 22 GB and 25.7 GiB |
+| Muse Glimmer, see models/glimmer.md | 56 GB and 21 GB |
+| Gemma 4, see models/gemma.md | 17.5 GB and 69.9 GB |
