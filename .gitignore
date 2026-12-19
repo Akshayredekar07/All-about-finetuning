@@ -85,3 +85,9 @@ finetuning/artifacts/
 .gradio/
 *.wav
 .ipynb_checkpoints/
+
+# qwen_sql_lora experiment artifacts (generated, not source)
+finetuning/04_sft_peft/experimentation/qwen_sql_lora/data/
+finetuning/04_sft_peft/experimentation/qwen_sql_lora/outputs/
+finetuning/04_sft_peft/experimentation/qwen_sql_lora/logs/
+finetuning/04_sft_peft/experimentation/qwen_sql_lora/results/
