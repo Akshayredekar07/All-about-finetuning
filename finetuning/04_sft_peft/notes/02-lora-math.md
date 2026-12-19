@@ -1,19 +1,10 @@
-# 02. LoRA math: one equation, and why every part of it is there
+# **02. LoRA math: one equation, and why every part of it is there**
 
-| | |
-|---|---|
-| Stage | 04, SFT and PEFT |
-| Note | 2 of 14 |
-| Date written | 2026-12-17 |
-| Lab | `labs/01_lora_from_scratch.ipynb` |
-| Previous note | `01_sft_in_the_stack.md` |
-| Next note | `03_lora_config.md` |
-
-## Goal
+## **Goal**
 
 After this note you can write the LoRA forward pass from memory, say what every symbol is, and answer three questions without looking anything up: why does `B` start at zero, why is it computed as `B(Ax)` and never `BA` first, and how many parameters does it add. You will also know why the roadmap's example init (`randn * 0.01`) differs from what PEFT does.
 
-## Before you read
+## **Before you read**
 
 You need matrix times vector, and the idea that a gradient says "which way to nudge each number." Nothing else. Note 01 section 6 (the SFT loss) helps but is not required: LoRA changes *which numbers get trained*, not the loss.
 
@@ -26,7 +17,7 @@ Plain words first, so the symbols are not scary:
 
 ---
 
-## 1. The problem LoRA solves
+## **1. The problem LoRA solves**
 
 Full fine-tuning trains every number in `W`. For a 4096 by 4096 matrix that is 16,777,216 numbers, in each of hundreds of matrices. For each trained number you must also keep a gradient and two Adam statistics. That is the memory bill (note 05 does the full arithmetic).
 
@@ -34,7 +25,7 @@ The LoRA idea: when you adapt a pretrained model, the *change* you make to `W` p
 
 So instead of learning a new `W`, we freeze `W` and learn a small correction.
 
-## 2. The equation
+## **2. The equation**
 
 Take one linear layer with frozen weight `W` of shape `(d, k)`: input has `k` numbers, output has `d` numbers. LoRA adds two small matrices:
 
@@ -54,7 +45,19 @@ $$W' = W + \frac{\alpha}{r}\, BA$$
 
 Both views give the same output. The difference is *how you compute it*, which is the whole point of section 5.
 
-### 2.1 Symbols and shapes
+```mermaid
+flowchart LR
+    X["x (k numbers)"] --> W["W, frozen (d x k)"]
+    X --> DR["dropout"]
+    DR --> A["A (r x k), trainable"]
+    A --> B["B (d x r), trainable"]
+    B --> S["times s = alpha / r"]
+    W --> P(("+"))
+    S --> P
+    P --> H["h (d numbers)"]
+```
+
+### **2.1 Symbols and shapes**
 
 | Symbol | Meaning | Shape |
 |---|---|---|
@@ -78,36 +81,23 @@ Shape rule, same as in a normal layer: rows are outputs, columns are inputs. Eve
 
 Note the paper writes `h = Wx + BAx` with the `alpha / r` scale mentioned separately. Hu et al. treat `alpha` as roughly a learning rate knob. Libraries such as PEFT fold the scale into the layer, so what you will see in code is `scaling = lora_alpha / r`.
 
-## 3. A worked example you can check by hand
+## **3. A worked example you can check by hand**
 
 This is the roadmap's 3 by 3 example. Take `d = 3`, `k = 3`, `r = 2`, `alpha = 4`, so `s = 4 / 2 = 2`.
 
-```
-x = [1, 2, 3]
+**Inputs**
 
-A = [[1, 2, 0],      shape (2, 3)
-     [0, 1, 3]]
+$$x = \begin{bmatrix} 1 \\ 2 \\ 3 \end{bmatrix} \qquad A = \begin{bmatrix} 1 & 2 & 0 \\ 0 & 1 & 3 \end{bmatrix} \ (2 \times 3) \qquad B = \begin{bmatrix} 1 & 0 \\ 0 & 1 \\ 1 & 1 \end{bmatrix} \ (3 \times 2) \qquad W = I$$
 
-B = [[1, 0],         shape (3, 2)
-     [0, 1],
-     [1, 1]]
-```
-
-Step by step:
-
-| Step | Computation | Result |
-|---|---|---|
-| 1. `Ax` | row 1: 1*1 + 2*2 + 0*3. Row 2: 0*1 + 1*2 + 3*3 | `[5, 11]` |
-| 2. `B(Ax)` | row 1: 1*5 + 0*11. Row 2: 0*5 + 1*11. Row 3: 1*5 + 1*11 | `[5, 11, 16]` |
-| 3. scale by `s = 2` | multiply every entry by 2 | `[10, 22, 32]` |
-
-So the LoRA branch adds `[10, 22, 32]`, which matches the roadmap. If `W` were the identity matrix, the base output is `[1, 2, 3]` and the full output is `[11, 24, 35]`.
-
-The same thing, one arithmetic step per line:
+**Step 1. Compute $Ax$, row by row**
 
 $$(Ax)_1 = 1 \cdot 1 + 2 \cdot 2 + 0 \cdot 3 = 1 + 4 + 0 = 5$$
 
 $$(Ax)_2 = 0 \cdot 1 + 1 \cdot 2 + 3 \cdot 3 = 0 + 2 + 9 = 11$$
+
+$$Ax = [5,\ 11]$$
+
+**Step 2. Compute $B(Ax)$, row by row**
 
 $$B(Ax)_1 = 1 \cdot 5 + 0 \cdot 11 = 5$$
 
@@ -115,19 +105,57 @@ $$B(Ax)_2 = 0 \cdot 5 + 1 \cdot 11 = 11$$
 
 $$B(Ax)_3 = 1 \cdot 5 + 1 \cdot 11 = 16$$
 
-$$s \cdot B(Ax) = 2 \cdot [5, 11, 16] = [10, 22, 32]$$
+$$B(Ax) = [5,\ 11,\ 16]$$
 
-$$h = Wx + s\,B(Ax) = [1, 2, 3] + [10, 22, 32] = [11, 24, 35]$$
+**Step 3. Scale by $s = 2$**
 
-Now the other route. Build the full matrix first:
+$$s \cdot B(Ax) = 2 \cdot [5, 11, 16] = [10,\ 22,\ 32]$$
 
-```
-BA = [[1, 2, 0],
-      [0, 1, 3],
-      [1, 3, 3]]
-```
+**Step 4. Add the frozen path.** With $W = I$, $Wx = [1, 2, 3]$:
 
-Then `x` times `(BA)^T` is `[5, 11, 16]`, and times `s = 2` is `[10, 22, 32]`. Same answer. Merging into the identity gives `W' = W + 2*BA = [[3,4,0],[0,3,6],[2,6,7]]`, and `W'x = [11, 24, 35]`. Same again.
+$$h = Wx + s\,B(Ax) = [1 + 10,\ 2 + 22,\ 3 + 32]$$
+
+$$\boxed{h = [11,\ 24,\ 35]}$$
+
+The LoRA branch adds $[10, 22, 32]$, which matches the roadmap.
+
+**The other route: build $BA$ first**
+
+Each row of $BA$ is a mix of the rows of $A$, weighted by the matching row of $B$:
+
+$$(BA)_1 = 1 \cdot [1, 2, 0] + 0 \cdot [0, 1, 3] = [1,\ 2,\ 0]$$
+
+$$(BA)_2 = 0 \cdot [1, 2, 0] + 1 \cdot [0, 1, 3] = [0,\ 1,\ 3]$$
+
+$$(BA)_3 = 1 \cdot [1, 2, 0] + 1 \cdot [0, 1, 3] = [1,\ 3,\ 3]$$
+
+Apply it to $x$, row by row:
+
+$$(BAx)_1 = 1 \cdot 1 + 2 \cdot 2 + 0 \cdot 3 = 5$$
+
+$$(BAx)_2 = 0 \cdot 1 + 1 \cdot 2 + 3 \cdot 3 = 11$$
+
+$$(BAx)_3 = 1 \cdot 1 + 3 \cdot 2 + 3 \cdot 3 = 16$$
+
+$$2 \cdot [5, 11, 16] = [10,\ 22,\ 32] \quad \text{(same as above)}$$
+
+**Merge into the weights, $W' = W + 2\,BA$**
+
+$$W'_1 = [1, 0, 0] + 2 \cdot [1, 2, 0] = [3,\ 4,\ 0]$$
+
+$$W'_2 = [0, 1, 0] + 2 \cdot [0, 1, 3] = [0,\ 3,\ 6]$$
+
+$$W'_3 = [0, 0, 1] + 2 \cdot [1, 3, 3] = [2,\ 6,\ 7]$$
+
+$$(W'x)_1 = 3 \cdot 1 + 4 \cdot 2 + 0 \cdot 3 = 11$$
+
+$$(W'x)_2 = 0 \cdot 1 + 3 \cdot 2 + 6 \cdot 3 = 24$$
+
+$$(W'x)_3 = 2 \cdot 1 + 6 \cdot 2 + 7 \cdot 3 = 35$$
+
+$$\boxed{W'x = [11,\ 24,\ 35]}$$
+
+Same answer all three ways.
 
 Status: these numbers were computed in the sandbox with a pure numeric script on 2026-12-17 (checked). The torch version is in Lab 01 and not run yet.
 
@@ -139,7 +167,7 @@ Notice `BA` has 3 rows but only 2 independent directions (row 3 is row 1 plus ro
 - Computing `B(Ax)` and `x(BA)^T` gives the same numbers.
 - Merging `W + s*BA` gives the same output as the side path.
 
-## 4. Why `B` starts at zero
+## **4. Why `B` starts at zero**
 
 If `B = 0`, then `BA = 0`, so `h = Wx` exactly. Training starts from the unchanged base model. No random noise gets added to a model that took millions of dollars to pretrain. PEFT's docs describe this as making the adapter a no-op at the start, so it learns new behavior gradually.
 
@@ -149,11 +177,37 @@ $$\frac{\partial L}{\partial B} = s\, g\,(Ax)^\top \qquad \frac{\partial L}{\par
 
 Use the example above with a loss equal to the sum of the outputs, so `g = [1, 1, 1]`:
 
-| Case | Gradient | Value |
-|---|---|---|
-| `B = 0`, grad of `B` | `s * g * (Ax)^T`, with `Ax = [5, 11]` | every row is `[10, 22]` |
-| `B = 0`, grad of `A` | `s * B^T g * x^T`, but `B^T g = 0` | all zeros |
-| `B` as given, grad of `A` | `B^T g = [2, 2]`, so `s * outer([2,2], x)` | every row is `[4, 8, 12]` |
+**Case 1: gradient of $B$ when $B = 0$**
+
+$$\frac{\partial L}{\partial B}\ \text{row 1} = s \cdot g_1 \cdot (Ax) = 2 \cdot 1 \cdot [5, 11] = [10,\ 22]$$
+
+$$\frac{\partial L}{\partial B}\ \text{row 2} = 2 \cdot 1 \cdot [5, 11] = [10,\ 22]$$
+
+$$\frac{\partial L}{\partial B}\ \text{row 3} = 2 \cdot 1 \cdot [5, 11] = [10,\ 22]$$
+
+$$\boxed{\frac{\partial L}{\partial B} \neq 0}$$
+
+**Case 2: gradient of $A$ when $B = 0$**
+
+$$(B^\top g)_1 = 0 \cdot 1 + 0 \cdot 1 + 0 \cdot 1 = 0$$
+
+$$(B^\top g)_2 = 0 \cdot 1 + 0 \cdot 1 + 0 \cdot 1 = 0$$
+
+$$\frac{\partial L}{\partial A} = s\,(B^\top g)\,x^\top = 2 \cdot [0, 0]^\top x^\top$$
+
+$$\boxed{\frac{\partial L}{\partial A} = \text{all zeros}}$$
+
+**Case 3: gradient of $A$ when $B$ is the matrix from section 3**
+
+$$(B^\top g)_1 = 1 \cdot 1 + 0 \cdot 1 + 1 \cdot 1 = 2$$
+
+$$(B^\top g)_2 = 0 \cdot 1 + 1 \cdot 1 + 1 \cdot 1 = 2$$
+
+$$s \cdot B^\top g = 2 \cdot [2, 2] = [4,\ 4]$$
+
+$$\frac{\partial L}{\partial A}\ \text{row 1} = 4 \cdot [1, 2, 3] = [4,\ 8,\ 12]$$
+
+$$\frac{\partial L}{\partial A}\ \text{row 2} = 4 \cdot [1, 2, 3] = [4,\ 8,\ 12]$$
 
 So at step 1, only `B` learns. Once `B` is nonzero, `A` gets a gradient from step 2 on. Two traps follow:
 
@@ -168,14 +222,43 @@ Which one is zero is a convention. The reference code and PEFT zero `B`, and giv
 - Step 1: only `B` gets a gradient. Step 2 onward: `A` gets one too.
 - `A = 0` and `B = 0` together never learn.
 
-## 5. Why `B(Ax)`, never `BA` first
+## **5. Why `B(Ax)`, never `BA` first**
 
 Both orders are the same math, because matrix multiplication is associative. They are very different in cost. Use `d = k = 4096`, `r = 16`.
 
-| Path | What it does | Multiplications | Extra memory |
-|---|---|---|---|
-| `B(Ax)` | `Ax` first (16 numbers), then `B` times that | per token: `r*k + d*r = 131,072` | per token: a vector of 16 |
-| `(BA)x` | build the full `4096 x 4096` matrix, then apply it | build once per forward: `d*r*k = 268,435,456`, plus per token `d*k = 16,777,216` | a full `d x k` matrix, 16,777,216 numbers |
+**Route 1: $B(Ax)$, per token**
+
+$$\text{compute } Ax:\quad r \cdot k = 16 \cdot 4096 = 65{,}536$$
+
+$$\text{compute } B(Ax):\quad d \cdot r = 4096 \cdot 16 = 65{,}536$$
+
+$$\text{total} = 65{,}536 + 65{,}536 = \boxed{131{,}072 \text{ multiplications}}$$
+
+The middle result is a vector of 16 numbers.
+
+**Route 2: $(BA)x$**
+
+$$\text{build } BA:\quad d \cdot r \cdot k = 4096 \cdot 16 \cdot 4096 = 268{,}435{,}456$$
+
+$$\text{apply it, per token:}\quad d \cdot k = 4096 \cdot 4096 = 16{,}777{,}216$$
+
+The middle result is a full $4096 \times 4096$ matrix, 16,777,216 numbers.
+
+**Comparing**
+
+$$\frac{16{,}777{,}216}{131{,}072} = \boxed{128} \quad \text{(applying } BA \text{ costs 128 times more per token)}$$
+
+$$\frac{268{,}435{,}456}{131{,}072} = \boxed{2{,}048} \quad \text{(building } BA \text{ equals 2,048 tokens of Route 1)}$$
+
+**Memory for a Llama-2-7B shaped model.** Weights in the linear layers of one block:
+
+$$4 \cdot 16{,}777{,}216 + 3 \cdot 45{,}088{,}768 = 67{,}108{,}864 + 135{,}266{,}304 = 202{,}375{,}168$$
+
+$$32 \cdot 202{,}375{,}168 = 6{,}476{,}005{,}376 \text{ numbers}$$
+
+$$6{,}476{,}005{,}376 \cdot 2 \text{ bytes} = 12.95 \text{ GB in bf16}$$
+
+$$6{,}476{,}005{,}376 \cdot 4 \text{ bytes} = 25.90 \text{ GB in fp32}$$
 
 Two reasons it matters:
 
@@ -191,7 +274,7 @@ The only time you *do* build `BA` is at **merge** time (section 8), once, outsid
 - `B(Ax)` keeps an `r`-sized intermediate; `BA` first needs a full `d x k` matrix.
 - Build `BA` only once, at merge time.
 
-## 6. How many parameters it adds
+## **6. How many parameters it adds**
 
 Per adapted matrix: `A` has `r*k` numbers and `B` has `d*r`, so
 
@@ -203,6 +286,14 @@ $$\text{params} = r\,(d + k)$$
 | 4096 x 4096 | 16 | 131,072 | 16,777,216 | 0.78% |
 | 4096 x 4096 | 64 | 524,288 | 16,777,216 | 3.13% |
 | 4096 x 11008 | 16 | 241,664 | 45,088,768 | 0.54% |
+
+Each row of the table, one line per step:
+
+$$r = 8:\quad 8 \cdot (4096 + 4096) = 65{,}536 \qquad \frac{65{,}536}{16{,}777{,}216} = 0.0039 = 0.39\%$$
+
+$$r = 64:\quad 64 \cdot (4096 + 4096) = 524{,}288 \qquad \frac{524{,}288}{16{,}777{,}216} = 0.0313 = 3.13\%$$
+
+$$4096 \times 11008,\ r = 16:\quad 16 \cdot (4096 + 11008) = 241{,}664 \qquad \frac{241{,}664}{45{,}088{,}768} = 0.0054 = 0.54\%$$
 
 One matrix, step by step (`d = k = 4096`, `r = 16`):
 
@@ -222,15 +313,25 @@ $$\text{down}:\quad 16 \cdot (11008 + 4096) = 241{,}664$$
 
 $$\text{one block} = 524{,}288 + 483{,}328 + 241{,}664 = 1{,}249{,}280$$
 
-$$\text{32 blocks} = 32 \cdot 1{,}249{,}280 = 39{,}976{,}960$$
+$$\text{32 blocks} = 32 \cdot 1{,}249{,}280 = \boxed{39{,}976{,}960}$$
+
+$$\frac{39{,}976{,}960}{6{,}738{,}415{,}616} = 0.0059 = 0.59\%$$
+
+$$q, v \text{ only:}\quad 32 \cdot 2 \cdot 16 \cdot (4096 + 4096) = 8{,}388{,}608$$
 
 Whole model: a Llama-2-7B shaped network (32 layers, `d = 4096`, MLP width 11008, all seven linear layers per block adapted) at `r = 16` has 39,976,960 LoRA parameters, about 0.59% of 6.74B. Adapting only `q` and `v` gives 8,388,608.
 
 Careful with models that use grouped-query attention (many recent ones): `k_proj` and `v_proj` are narrower, so the count differs. Count from the real config in Lab 02, do not reuse this number blindly.
 
-Optimizer cost for those 39,976,960 numbers, if kept in fp32 with Adam: weights 4 bytes, gradient 4 bytes, two Adam states 8 bytes, so 16 bytes each, about 640 MB. Small. The big memory cost is still the frozen base weights plus activations (note 05).
+Optimizer cost for those 39,976,960 numbers, if kept in fp32 with Adam:
 
-## 7. Initialization: the paper, PEFT, and the roadmap snippet
+$$\text{weight } 4 + \text{gradient } 4 + \text{two Adam states } 8 = 16 \text{ bytes each}$$
+
+$$39{,}976{,}960 \cdot 16 = 639{,}631{,}360 \text{ bytes} \approx \boxed{640 \text{ MB}}$$
+
+Small. The big memory cost is still the frozen base weights plus activations (note 05).
+
+## **7. Initialization: the paper, PEFT, and the roadmap snippet**
 
 Three versions exist, and they are not the same:
 
@@ -243,13 +344,21 @@ Three versions exist, and they are not the same:
 
 I read PEFT's current source (`tuners/lora/layer.py`, main branch, 2026-12-17) and confirmed the Kaiming line and the zeros line. PEFT's docs say the default matches the reference implementation.
 
-What does Kaiming uniform with `a = sqrt(5)` give? Its bound works out to `1 / sqrt(in_features)`. For `in_features = 4096` that is 0.015625, and a uniform draw on `(-b, b)` has standard deviation `b / sqrt(3)`, about 0.0090. The roadmap's `randn * 0.01` has standard deviation 0.01. Close in size, different in shape (uniform versus normal) and the PEFT value shrinks with width.
+What does Kaiming uniform with `a = sqrt(5)` give? Its bound works out to `1 / sqrt(in_features)`. For `in_features = 4096`:
+
+$$b = \frac{1}{\sqrt{4096}} = \frac{1}{64} = 0.015625$$
+
+A uniform draw on $(-b, b)$ has standard deviation $b / \sqrt{3}$:
+
+$$\frac{0.015625}{1.7321} = \boxed{0.0090}$$
+
+The roadmap's `randn * 0.01` has standard deviation 0.01. Close in size, different in shape (uniform versus normal) and the PEFT value shrinks with width.
 
 Why it matters: Lab 01 includes a parity test against PEFT. If you copy PEFT's `A` and `B` into your own layer, the init does not matter. If you instead compare *training behavior* from two different inits, you are comparing two experiments. So Lab 01 uses PEFT's init, and the difference is recorded here.
 
 The init scale and `alpha` interact: scaling `A` up by a factor changes how fast `B` learns, much like a learning rate change. Thinking Machines (2025) analyze this and show the `1/r` prefactor makes the best learning rate roughly independent of `r`.
 
-## 8. Merging, unmerging, and what it costs at inference
+## **8. Merging, unmerging, and what it costs at inference**
 
 Because the update is linear and additive, it folds into `W`:
 
@@ -262,6 +371,10 @@ Computing this once costs one `d*r*k` multiplication per matrix (the 268 million
 | Merged | `d*k` (same as base) | one task, simplest serving |
 | Unmerged | `d*k + r*(d+k)`, about 0.78% more FLOPs at `r = 16` on 4096 square | many adapters on one base, easy swap and rollback |
 
+The extra work, as a share of the base layer's work (`d = k = 4096`, `r = 16`):
+
+$$\frac{r\,(d + k)}{d \cdot k} = \frac{131{,}072}{16{,}777{,}216} = 0.0078 = \boxed{0.78\%}$$
+
 The FLOP gap is small. The real unmerged cost is extra small kernel launches, which hurts most at small batch. I am not putting a latency number here because I have not measured it. Lab 08 and Stage 10 measure it.
 
 Things to watch:
@@ -271,7 +384,7 @@ Things to watch:
 - **Quantized base.** You cannot add a bf16 delta into 4-bit weights cleanly. The standard route is to reload the base in 16-bit and merge there. Details in note 06 and note 11.
 - **Multiple adapters.** Several deltas can be summed onto one base, or kept separate and chosen per request. Serving side is Stage 10.
 
-## 9. Where the low-rank bet breaks
+## **9. Where the low-rank bet breaks**
 
 Read these before trusting "LoRA equals full fine-tuning":
 
@@ -282,19 +395,33 @@ Read these before trusting "LoRA equals full fine-tuning":
 
 Learning-rate correction: the roadmap's optimizer section says LoRA LR "10^-4 to 5x10^-5," which is a typo. The config table says 1e-4 to 5e-4, and that range is also consistent with the sources above. We use **1e-4 to 5e-4**.
 
-## 10. The scale `alpha / r`, and rsLoRA
+## **10. The scale `alpha / r`, and rsLoRA**
 
 With `alpha / r`, raising `r` and keeping `alpha` fixed makes the scale shrink. With `alpha = 2r`, the scale is always 2.
 
-| r | alpha = 16 (fixed): scale | alpha = 2r: scale | rsLoRA, alpha = 16: scale `alpha/sqrt(r)` |
-|---|---|---|---|
-| 8 | 2.0 | 2 | 5.66 |
-| 16 | 1.0 | 2 | 4.00 |
-| 64 | 0.25 | 2 | 2.00 |
+**Fixed $\alpha = 16$, scale $= \alpha / r$:**
+
+$$r = 8:\quad 16 / 8 = 2.0$$
+
+$$r = 16:\quad 16 / 16 = 1.0$$
+
+$$r = 64:\quad 16 / 64 = 0.25$$
+
+**$\alpha = 2r$, scale $= \alpha / r$:**
+
+$$r = 8:\quad 16 / 8 = 2 \qquad r = 16:\quad 32 / 16 = 2 \qquad r = 64:\quad 128 / 64 = 2$$
+
+**rsLoRA with $\alpha = 16$, scale $= \alpha / \sqrt{r}$:**
+
+$$r = 8:\quad 16 / 2.828 = 5.66$$
+
+$$r = 16:\quad 16 / 4 = 4.00$$
+
+$$r = 64:\quad 16 / 8 = 2.00$$
 
 Kalajdzievski (2023) argues the `1/r` scale slows learning at high rank and that `1/sqrt(r)` is the one that keeps adapters stable as `r` grows. PEFT exposes this as `use_rslora=True`, and its source divides by the square root of `r` in that case. Biderman et al. found `alpha = 2r` important at high ranks. Do not switch to rsLoRA on a hunch: note 04 sets the rule (reproduce a measured gap bigger than seed noise first), and Lab 05 tests it once at `r = 64`.
 
-## 11. Why dropout sits on the LoRA branch input
+## **11. Why dropout sits on the LoRA branch input**
 
 PEFT computes the output as the base result plus `lora_B(lora_A(dropout(x))) * scaling`. Dropout touches only the input of the LoRA branch.
 
@@ -304,7 +431,7 @@ PEFT computes the output as the base result plus `lora_B(lora_A(dropout(x))) * s
 
 Default in the roadmap: 0.05. Whether dropout helps on a small dataset is a thing to measure, not assume (note 03).
 
-## 12. Hands-on: three training steps by hand
+## **12. Hands-on: three training steps by hand**
 
 This is the part to do with a pencil. We train one LoRA layer for three steps and watch the loss fall. It uses the same `A`, `x` and `s = 2` as section 3.
 
@@ -328,7 +455,30 @@ $$\frac{\partial L}{\partial B} = s \cdot g\,(Ax)^\top$$
 
 $$\frac{\partial L}{\partial A} = s \cdot (B^\top g)\,x^\top$$
 
-**Link to the MLP backprop notes.** LoRA is a tiny two-layer network with no activation in the middle: `Ax` is the hidden layer `a`, and the output is `s * B * (Ax)`. In MLP language, the error signal at the output is `delta = s*g`, the gradient of the last matrix is `delta * a^T` (that is the `B` formula), and the error sent back is `B^T delta` times `f'`, with `f' = 1` because there is no activation (that is the `A` formula). It is the same backprop, just with a linear "hidden layer."
+**Link to the MLP backprop notes.****Link to the MLP backprop notes.** LoRA is a tiny two-layer network with no activation in the middle. In bracket notation:
+
+$$a^{[0]} = x \qquad z^{[1]} = A\,a^{[0]} \qquad a^{[1]} = z^{[1]} \ \text{(no activation)}$$
+
+$$z^{[2]} = B\,a^{[1]} \qquad h = Wx + s\,z^{[2]}$$
+
+```mermaid
+flowchart LR
+    a0["a[0] = x (3 numbers)"] --> z1["z[1] = A a[0] (2 numbers)"]
+    z1 --> a1["a[1] = z[1]"]
+    a1 --> z2["z[2] = B a[1] (3 numbers)"]
+    z2 --> h["h = Wx + s z[2]"]
+    h --> L["loss L"]
+```
+
+Backprop, same recipe as in the MLP notes:
+
+$$\delta^{[2]} = \frac{\partial L}{\partial z^{[2]}} = s\,g$$
+
+$$\frac{\partial L}{\partial B} = \delta^{[2]} (a^{[1]})^\top = s\,g\,(Ax)^\top$$
+
+$$\delta^{[1]} = (B)^\top \delta^{[2]} \odot f'(z^{[1]}) = s\,B^\top g \quad (f' = 1,\ \text{no activation})$$
+
+$$\frac{\partial L}{\partial A} = \delta^{[1]} (a^{[0]})^\top = s\,(B^\top g)\,x^\top$$
 
 **Link to full fine-tuning.** Full fine-tuning would compute the gradient of the whole `W`: $G = g\,x^\top$, a `3 x 3` matrix. LoRA's gradients are slices of it:
 
@@ -336,7 +486,7 @@ $$\frac{\partial L}{\partial B} = s\,G\,A^\top \qquad \frac{\partial L}{\partial
 
 I checked both identities numerically at each step below. In words: LoRA only sees the full gradient through the two small windows `A` and `B`.
 
-### Step 1 (B is zero)
+### **Step 1 (B is zero)**
 
 Forward:
 
@@ -348,7 +498,7 @@ $$h = x + s \cdot 0 = [1, 2, 3]$$
 
 $$g = h - y = [1-3,\ 2-4,\ 3-6] = [-2, -2, -3]$$
 
-$$L = \tfrac{1}{2}(4 + 4 + 9) = 8.5$$
+$$L = \tfrac{1}{2}(4 + 4 + 9) = \boxed{8.5}$$
 
 Gradients:
 
@@ -368,7 +518,7 @@ $$B_{\text{row 2}} = [0.02, 0.044]$$
 
 $$B_{\text{row 3}} = 0 - 0.001 \cdot [-30, -66] = [0.03, 0.066]$$
 
-### Step 2 (B is small but not zero)
+### **Step 2 (B is small but not zero)**
 
 Forward:
 
@@ -384,7 +534,7 @@ $$h = [1, 2, 3] + [1.168, 1.168, 1.752] = [2.168,\ 3.168,\ 4.752]$$
 
 $$g = h - y = [-0.832,\ -0.832,\ -1.248]$$
 
-$$L = \tfrac{1}{2}(0.692224 + 0.692224 + 1.557504) = 1.470976$$
+$$L = \tfrac{1}{2}(0.692224 + 0.692224 + 1.557504) = \boxed{1.470976}$$
 
 Gradient of `B` (same recipe as step 1):
 
@@ -412,9 +562,67 @@ $$A_{\text{row 1}} = [1, 2, 0] - 0.001 \cdot [-0.14144, -0.28288, -0.42432] = [1
 
 $$A_{\text{row 2}} = [0, 1, 3] - 0.001 \cdot [-0.311168, -0.622336, -0.933504] = [0.000311,\ 1.000622,\ 3.000934]$$
 
-### Step 3 and the result
+### **Step 3 (A has started to move)**
 
-Doing the same recipe again (computed and checked in the sandbox, only the headline numbers are shown):
+Current weights, from the end of step 2:
+
+$$A = \begin{bmatrix} 1.000141 & 2.000283 & 0.000424 \\ 0.000311 & 1.000622 & 3.000934 \end{bmatrix} \qquad B = \begin{bmatrix} 0.02832 & 0.062304 \\ 0.02832 & 0.062304 \\ 0.04248 & 0.093456 \end{bmatrix}$$
+
+Forward:
+
+$$(Ax)_1 = 1.000141 + 2 \cdot 2.000283 + 3 \cdot 0.000424 = 1.000141 + 4.000566 + 0.001272 \approx 5.00198$$
+
+$$(Ax)_2 = 0.000311 + 2 \cdot 1.000622 + 3 \cdot 3.000934 = 0.000311 + 2.001244 + 9.002802 \approx 11.004356$$
+
+$$B(Ax)_1 = 0.02832 \cdot 5.00198 + 0.062304 \cdot 11.004356 = 0.141656 + 0.685615 = 0.827271$$
+
+$$B(Ax)_3 = 0.04248 \cdot 5.00198 + 0.093456 \cdot 11.004356 = 0.212484 + 1.028423 = 1.240907$$
+
+$$s \cdot B(Ax) = [1.654543,\ 1.654543,\ 2.481814]$$
+
+$$h = [1 + 1.654543,\ 2 + 1.654543,\ 3 + 2.481814] = [2.654543,\ 3.654543,\ 5.481814]$$
+
+$$g = h - y = [-0.345457,\ -0.345457,\ -0.518186]$$
+
+$$L = \tfrac{1}{2}(0.119340 + 0.119340 + 0.268517) = \boxed{0.253599}$$
+
+Gradients:
+
+$$\frac{\partial L}{\partial B}\ \text{row 1} = 2 \cdot (-0.345457) \cdot [5.00198, 11.004356] = [-3.455938,\ -7.603064]$$
+
+$$\frac{\partial L}{\partial B}\ \text{row 3} = 2 \cdot (-0.518186) \cdot [5.00198, 11.004356] = [-5.183907,\ -11.404596]$$
+
+$$(B^\top g)_1 = 0.02832(-0.345457) + 0.02832(-0.345457) + 0.04248(-0.518186) = -0.041579$$
+
+$$(B^\top g)_2 = 0.062304(-0.345457) + 0.062304(-0.345457) + 0.093456(-0.518186) = -0.091474$$
+
+$$s \cdot B^\top g = [-0.083158,\ -0.182949]$$
+
+$$\frac{\partial L}{\partial A}\ \text{row 1} = -0.083158 \cdot [1, 2, 3] = [-0.083158,\ -0.166317,\ -0.249475]$$
+
+$$\frac{\partial L}{\partial A}\ \text{row 2} = -0.182949 \cdot [1, 2, 3] = [-0.182949,\ -0.365897,\ -0.548846]$$
+
+Update (learning rate 0.001):
+
+$$B_{\text{row 1}} = [0.02832, 0.062304] - 0.001 \cdot [-3.455938, -7.603064] = [0.031776,\ 0.069907]$$
+
+$$B_{\text{row 3}} = [0.04248, 0.093456] - 0.001 \cdot [-5.183907, -11.404596] = [0.047664,\ 0.104861]$$
+
+$$A_{\text{row 1}} \approx [1.000225,\ 2.000449,\ 0.000674] \qquad A_{\text{row 2}} \approx [0.000494,\ 1.000988,\ 3.001482]$$
+
+### **Result after three updates**
+
+Forward once more with the new weights:
+
+$$Ax \approx [5.003144,\ 11.006918]$$
+
+$$s \cdot B(Ax) = [1.856882,\ 1.856882,\ 2.785323]$$
+
+$$h = [2.856882,\ 3.856882,\ 5.785323]$$
+
+$$g = [-0.143118,\ -0.143118,\ -0.214677]$$
+
+$$L = \tfrac{1}{2}(0.020483 + 0.020483 + 0.046086) = \boxed{0.043526}$$
 
 | Point in time | `h` | Loss |
 |---|---|---|
@@ -425,14 +633,39 @@ Doing the same recipe again (computed and checked in the sandbox, only the headl
 
 Three things to notice:
 
-1. **`A` barely moves.** `B` changed by about 0.02 to 0.07 in step 1, while no entry of `A` changed by more than 0.001 in step 2. `A`'s gradient is multiplied by `B`, which starts tiny, so early in training `B` does most of the work.
-2. **Why the loss shrinks by the same factor each step.** Updating `B` alone moves the output by this fraction of the error:
+**1. `A` barely moves.** `B` changed by about 0.02 to 0.07 in step 1, while no entry of `A` changed by more than 0.001 in step 2. `A`'s gradient is multiplied by `B`, which starts tiny, so early in training `B` does most of the work.
 
-$$\eta\, s^2\, \lVert Ax \rVert^2 = 0.001 \cdot 4 \cdot (25 + 121) = 0.001 \cdot 4 \cdot 146 = 0.584$$
+**2. The loss shrinks by the same factor each step.** Updating $B$ alone moves the output by this fraction of the error:
 
-So each step closes 58.4% of the gap, and the error shrinks by `1 - 0.584 = 0.416`. The loss is the error squared, so it shrinks by `0.416^2 = 0.173`. Check: `8.5 * 0.173 = 1.47`. Matches step 2.
+$$\eta\, s^2\, \lVert Ax \rVert^2 = 0.001 \cdot 4 \cdot (5^2 + 11^2)$$
 
-3. **Learning rate has a speed limit.** If that fraction is above 2, the output overshoots the target by more than it started off by, and the loss grows. With `eta = 0.01` the fraction would be 5.84. This is why large `alpha` (bigger `s`) behaves like a larger learning rate, and why `alpha` and the learning rate cannot be tuned independently.
+$$= 0.001 \cdot 4 \cdot (25 + 121)$$
+
+$$= 0.001 \cdot 4 \cdot 146$$
+
+$$= \boxed{0.584}$$
+
+So each step closes 58.4% of the gap. The error shrinks by a factor of:
+
+$$1 - 0.584 = 0.416$$
+
+The loss is the error squared, so it shrinks by:
+
+$$0.416^2 = 0.173$$
+
+Check against step 2:
+
+$$8.5 \cdot 0.173 = 1.47$$
+
+This matches the step 2 loss of 1.470976 ✓
+
+**3. The learning rate has a speed limit.** The error is multiplied by $(1 - \text{fraction})$ each step. It shrinks only if that factor has size below 1, which means the fraction must be below 2. With $\eta = 0.01$:
+
+$$0.01 \cdot 4 \cdot 146 = 5.84$$
+
+$$1 - 5.84 = -4.84$$
+
+The error would flip sign and grow 4.84 times each step, so the loss rises. This is why a larger `alpha` (bigger $s$) behaves like a larger learning rate, and why `alpha` and the learning rate cannot be tuned independently.
 
 **Merge check.** After step 3 the weights are:
 
@@ -440,7 +673,13 @@ $$BA = \begin{bmatrix} 0.03182 & 0.13354 & 0.20985 \\ 0.03182 & 0.13354 & 0.2098
 
 $$W' = I + 2 \cdot BA = \begin{bmatrix} 1.06364 & 0.26708 & 0.41969 \\ 0.06364 & 1.26708 & 0.41969 \\ 0.09545 & 0.40063 & 1.62954 \end{bmatrix}$$
 
-$$W'x = [2.85688,\ 3.85688,\ 5.78532]$$
+$$(W'x)_1 = 1.06364 \cdot 1 + 0.26708 \cdot 2 + 0.41969 \cdot 3 = 1.06364 + 0.53416 + 1.25907 = 2.85687$$
+
+$$(W'x)_2 = 0.06364 \cdot 1 + 1.26708 \cdot 2 + 0.41969 \cdot 3 = 0.06364 + 2.53416 + 1.25907 = 3.85687$$
+
+$$(W'x)_3 = 0.09545 \cdot 1 + 0.40063 \cdot 2 + 1.62954 \cdot 3 = 0.09545 + 0.80126 + 4.88862 = 5.78533$$
+
+$$\boxed{W'x \approx [2.85687,\ 3.85687,\ 5.78533]}$$
 
 That equals the three-step output `h`, so the merged layer gives the same answer as the side path.
 
@@ -454,7 +693,7 @@ Status: all numbers in this section were computed in the sandbox with a plain nu
 - The output moves by `eta * s^2 * ||Ax||^2` of the error per step, which must stay under 2 for stability.
 - After merging, `W'x` equals the unmerged output.
 
-## 13. Quick reference: all formulas
+## **13. Quick reference: all formulas**
 
 | Step | Formula |
 |---|---|
@@ -471,15 +710,20 @@ Status: all numbers in this section were computed in the sandbox with a plain nu
 | Cost of `B(Ax)` per token | $r\,k + d\,r$ |
 | Cost of forming `BA` | $d\,r\,k$ per forward call |
 
-## 14. Code
+## **14. Code**
 
-Minimal forward pass. Status: **not run yet, run it in Lab 01**. The numbers in section 3 were checked separately.
+Status: **not run yet, run it in Lab 01.** The numbers in sections 3 and 12 were checked separately.
 
 ```python
-# ── 1. LoRA layer (forward only) ──
-import math, torch
+# ── 1. Imports ──
+    # torch only, no numpy
+import math
+import torch
 from torch import nn
 
+
+# ── 2. LoRA layer, forward only ──
+    # A is random, B is zero, so the layer starts equal to the base layer
 class LoRALinear(nn.Module):
     def __init__(self, base: nn.Linear, r: int, alpha: int, dropout: float):
         super().__init__()
@@ -497,12 +741,10 @@ class LoRALinear(nn.Module):
         # B(Ax), never BA
         lora = self.dropout(x) @ self.A.T @ self.B.T
         return self.base(x) + lora * self.scaling
-```
 
-Test for the zero-init claim, also **not run yet, run it in Lab 01**:
 
-```python
-# ── 2. Zero init means identical output ──
+# ── 3. Zero init means identical output ──
+    # the max difference should print as 0.0
 base = nn.Linear(8, 6)
 layer = LoRALinear(base, r=2, alpha=4, dropout=0.0)
 x = torch.randn(3, 8)
@@ -510,7 +752,7 @@ x = torch.randn(3, 8)
 print("max abs diff:", (layer(x) - base(x)).abs().max().item())
 ```
 
-## 15. What goes wrong (and what it looks like)
+## **15. What goes wrong (and what it looks like)**
 
 | Symptom | Likely cause | Check |
 |---|---|---|
@@ -522,14 +764,14 @@ print("max abs diff:", (layer(x) - base(x)).abs().max().item())
 | Out of memory right after enabling LoRA | `BA` built in the forward pass instead of `B(Ax)` | Look for a `d x k` intermediate in your code |
 | LoRA plateaus below full fine-tuning | Rank too low for the task or data larger than capacity | Compare against a higher rank before blaming the data |
 
-## 16. What we do in the labs
+## **16. What we do in the labs**
 
 - Lab 01 (`01_lora_from_scratch.ipynb`): reproduce the 3 by 3 example in torch and confirm `[10, 22, 32]`. Build `LoRALinear` with PEFT's init, inject into all `nn.Linear` layers except `lm_head`, and test: zero-init equals base, gradients only on `A` and `B`, `B(Ax)` equals `x(BA)^T`, merged equals unmerged, trainable count equals `sum r(d+k)`. Copy the weights into a PEFT model and compare logits. Overfit 50 to 100 examples and plot the loss.
 - Lab 01 also reproduces section 12: three training steps on the 3 by 3 layer, with the loss values `8.5`, `1.470976`, `0.253599` and the merged `W'x` check. Expect small float differences in the last digits.
 - Lab 02: count LoRA parameters from a real model config instead of the Llama-2 shape used here.
 - Lab 08: measure merge precision in bf16 and the unmerged versus merged outputs.
 
-## 17. Check yourself
+## **17. Check yourself**
 
 1. Write the LoRA forward equation and give the shape of `A` and `B`.
    *`h = Wx + (alpha/r) B(Ax)`; `A` is `(r, k)`, `B` is `(d, r)`.*
@@ -544,73 +786,73 @@ print("max abs diff:", (layer(x) - base(x)).abs().max().item())
 6. Why is `B(Ax)` used instead of `(BA)x`?
    *It keeps the intermediate at `r` numbers per token; `BA` would need a full `d x k` matrix per layer, with memory and compute close to what LoRA was meant to avoid.*
 
-## 18. Interview questions on this topic (top 10)
+## **18. Interview questions on this topic (top 10)**
 
 **How this list was built.** No trusted ranking of interview questions exists, so this is **not** a survey. I read several prep sources (list at the end) and kept the questions that repeat across them. The answers are written in my own words, not copied from any source. The two questions about `B(Ax)` and about counting parameters repeat less often in lists but I kept them because the roadmap's pre-flight asks for them, so treat their rank as a judgment call. Tip: interviewers test judgment, so always say *when* to use something, not only what it is.
 
 Ordered by how often they showed up, most frequent first.
 
-### Q1. Explain LoRA in one minute.
+### **Q1. Explain LoRA in one minute.**
 
 "LoRA freezes the pretrained weights and learns a small correction next to each layer. The correction is two thin matrices multiplied together, `B` and `A`, with a small rank `r`. The layer output is the normal output plus `alpha over r` times `B` applied to `A` applied to the input. Because only `A` and `B` train, you skip gradients and optimizer states for the big matrices, and the adapter file is tiny. After training you can fold the correction into the weights, so serving costs nothing extra. I would use it for style, format, and behavior changes on a fixed GPU budget."
 
 **If they push:** *Does it save compute as well as memory?* Mostly memory. The backward pass still flows through the frozen layers, so compute savings are modest.
 
-### Q2. Why initialize `B` to zero?
+### **Q2. Why initialize `B` to zero?**
 
 "So the adapter starts as a no-op and training begins from exactly the base model. `B` times `A` is zero at step 0 whatever `A` is. `A` is random so gradients are not dead. `B` gets a gradient right away, and once `B` moves, `A` starts getting gradient too. If both were zero, nothing would ever train. If both were random, I would corrupt the pretrained model before the first update."
 
 **If they push:** *Does `B = 0` mean no learning on step one?* No. The output change is zero, but `B`'s gradient depends on `Ax`, which is not zero.
 
-### Q3. What do rank and alpha do?
+### **Q3. What do rank and alpha do?**
 
 "Rank is the capacity of the update: the correction can use at most `r` independent directions. Alpha scales the correction by `alpha over r`. Keeping `alpha` proportional to `r`, commonly `alpha = 2r`, keeps the strength steady when I change rank, so I do not have to retune the learning rate. My starting point is `r = 16`, `alpha = 32`, and I only raise rank if a held-out metric plateaus and more or better data does not help."
 
 **If they push:** *Is a higher rank always better?* No. It can overfit small data and with a fixed `alpha` the scale shrinks. For high rank some people use rsLoRA, which divides by the square root of `r`, but only after measuring a gap.
 
-### Q4. Why does low rank work at all?
+### **Q4. Why does low rank work at all?**
 
 "The bet is that the change needed to adapt a pretrained model lives in a small subspace, because pretraining already built the features and tuning mostly reweights them. It is an empirical observation, not a guarantee. It holds well for instruction tuning and breaks down when the task is far from pretraining, like heavy code or math domain shift or continued pretraining. Then low ranks underperform full fine-tuning and I either raise the rank a lot or consider full fine-tuning."
 
 **If they push:** *What evidence is there that it breaks?* Biderman et al. found ranks 16 to 64 lagged full fine-tuning on code, and rank 256 closed it for instruction tuning.
 
-### Q5. Why compute `B(Ax)` and not `BA` first?
+### **Q5. Why compute `B(Ax)` and not `BA` first?**
 
 "Same math, very different cost. `Ax` gives a vector of `r` numbers, then `B` expands it. That is `r` times `k` plus `d` times `r` multiplications per token, about 131 thousand for a 4096 matrix at rank 16. Building the full `BA` makes a 4096 by 4096 matrix that autograd has to keep and give a gradient to. Across a 7B model that is about the size of the whole model again, which defeats the memory saving. I only build `BA` once at merge time."
 
 **If they push:** *When is `BA` the right thing?* At merge time for serving, once, outside training.
 
-### Q6. Which layers should I target?
+### **Q6. Which layers should I target?**
 
 "All the linear layers: `q`, `k`, `v`, `o` and the MLP's `gate`, `up`, `down`. The original paper used attention only, `q` and `v`, but later results, including QLoRA and the Thinking Machines study, show the MLP layers matter most, and attention-only lagged even at the same parameter count. I leave the embeddings and the output head frozen unless I add new tokens. Use attention-only only if I need the smallest possible adapter and have measured it is enough."
 
 **If they push:** *How do I pick the names?* They vary by model. A wrong name means LoRA silently attaches to nothing, so I print the trainable parameter count.
 
-### Q7. How does merging work, and what is the inference overhead?
+### **Q7. How does merging work, and what is the inference overhead?**
 
 "The correction is linear, so `W prime` equals `W` plus `alpha over r` times `B A`. I compute that once and store a normal checkpoint, so there is no extra latency and no PEFT dependency. Unmerged, I pay a couple of small extra matmuls per layer. The FLOPs are under one percent for rank 16, but extra kernel launches matter at small batch. I merge for a single-task deployment and keep adapters separate when I need to swap or serve several."
 
 **If they push:** *Any merge pitfalls?* Merge in eval mode, merge on a 16-bit base not a 4-bit one, and re-evaluate afterward, since rounding can change outputs a little.
 
-### Q8. How many trainable parameters does LoRA add?
+### **Q8. How many trainable parameters does LoRA add?**
 
 "Per matrix it is `r` times `d plus k`. For a 4096 square matrix at rank 16 that is 131,072, about 0.8 percent of that matrix. On a 7B-shaped model with all linear layers at rank 16 it is about 40 million, roughly 0.6 percent. Attention-only on `q` and `v` is about 8 million. I always count from the real config because grouped-query attention changes the key and value widths."
 
 **If they push:** *Where does the memory go then?* Mostly the frozen weights and the activations, not the adapter. Adapter plus Adam states is a few hundred MB.
 
-### Q9. LoRA versus full fine-tuning: when would you pick each?
+### **Q9. LoRA versus full fine-tuning: when would you pick each?**
 
 "LoRA when the data is small to medium, the task is a behavior, format or style change, and memory is tight. It is cheaper, easier to store and swap, and tends to forget less. Full fine-tuning when the dataset is large, the domain shift is big, like continued pretraining, or a measured gap shows LoRA at a sensible rank cannot close it. I would not decide from reading; I would run LoRA first, then check the gap on held-out data."
 
 **If they push:** *Is the learning rate the same?* No. LoRA typically wants a learning rate around ten times higher.
 
-### Q10. LoRA versus QLoRA, and can you hold several adapters on one base?
+### **Q10. LoRA versus QLoRA, and can you hold several adapters on one base?**
 
 "QLoRA is LoRA on top of a base model stored in 4-bit NF4, so the frozen weights take far less memory while the adapter still trains in 16-bit. Same adapter math, different storage for the frozen part. Details are in note 06. For several adapters, since each is a small delta, I can keep one base in memory and attach a different adapter per request, or merge one for a dedicated replica. Serving engines such as vLLM support multiple LoRAs on one base."
 
 **If they push:** *Can I merge a QLoRA adapter into the 4-bit weights?* Not cleanly. Reload the base in 16-bit, merge there, and re-quantize if needed. Note 11 covers it.
 
-## Sources
+## **Sources**
 
 Papers:
 
