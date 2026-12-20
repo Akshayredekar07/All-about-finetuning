@@ -1,0 +1,22 @@
+# Local environments and credentials
+venv/
+.venv/
+.env
+.env.*
+
+# Python and tool caches
+__pycache__/
+*.py[cod]
+.cache/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Generated data, run outputs, and job bundles
+/data/
+/spider_db/
+/outputs/
+/results/
+/logs/
+/merged-release/
+checkpoint-*/
+*.log

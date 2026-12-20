@@ -1,0 +1,13 @@
+# Tested end-to-end stack: Python 3.11 or 3.12 (cloud runs use 3.12).
+# Install with uv into the shared repository-root environment:
+# uv pip install --python <root>/venv/Scripts/python.exe -r requirements.txt
+# GPU training requires a CUDA-enabled PyTorch installation.
+# HF Jobs install their pinned dependencies remotely from the script metadata.
+torch==2.8.0
+transformers==4.56.2
+trl==0.23.1
+peft==0.17.1
+datasets==4.1.1
+accelerate==1.10.1
+huggingface_hub==0.35.3
+numpy==2.2.6
