@@ -1,4 +1,6 @@
-# Project 2 Implementation Plan: SFT of Muse Glimmer 1.5 for Terminal Agent Tasks (Terminal-Bench 4.1)
+# **Muse Glimmer 1.5 Terminal SFT — Plan**
+
+*SFT on terminal agent trajectories, evaluated on Terminal-Bench 4.1*
 
 Status: draft, 2026-12-20. Owner: Akshay. Predecessor: Project 1 (Qwen3-0.6B text-to-SQL LoRA SFT).
 
@@ -6,7 +8,7 @@ Legend: **[verified]** means I read it in current docs. **[verify]** means it is
 
 ---
 
-## 1. Goal and success criteria
+## **1. Goal and success criteria**
 
 **Goal:** measure whether supervised fine-tuning of Muse Glimmer 1.5 (30B, Apache 2.0) on terminal agent trajectories improves task completion on Terminal-Bench 4.1, with a clean base-vs-SFT comparison on identical settings.
 
@@ -21,7 +23,7 @@ Why Terminal-Bench 4.1: open (Apache 2.0), real terminal sandbox with verifiable
 
 ---
 
-## 2. Findings that shape this plan
+## **2. Findings that shape this plan**
 
 | # | Finding | Consequence |
 |---|---|---|
@@ -37,9 +39,9 @@ Why Terminal-Bench 4.1: open (Apache 2.0), real terminal sandbox with verifiable
 
 ---
 
-## 3. Experimental design
+## **3. Experimental design**
 
-### 3.1 Arms
+### **3.1 Arms**
 
 | Arm | Model | Notes |
 |---|---|---|
@@ -47,7 +49,7 @@ Why Terminal-Bench 4.1: open (Apache 2.0), real terminal sandbox with verifiable
 | SFT-A | Base + LoRA trained on public terminal agent trajectories | Mirrors Project 1 approach |
 | SFT-B (optional) | Base + LoRA trained on verified self-generated trajectories | Keeps the model's own reasoning format |
 
-### 3.2 Evaluation settings (identical for every arm)
+### **3.2 Evaluation settings (identical for every arm)**
 
 | Setting | Value | Source |
 |---|---|---|
@@ -62,14 +64,14 @@ Why Terminal-Bench 4.1: open (Apache 2.0), real terminal sandbox with verifiable
 | Serving | vLLM, `--generation-config auto`, `--max-model-len 32768`, BF16 on 80 GB | **[verified]** |
 | Sandbox | Docker container per task, CPU-only for 63/66 tasks | **[verified]** |
 
-### 3.3 Statistics
+### **3.3 Statistics**
 
 - Per task: pass/fail (binary), Wilson 95% interval on aggregate completion rate, paired McNemar on per-task majority outcome (2 of 3 runs).
 - Report per-task-category breakdown (file operations, software engineering, system administration, etc.).
 - Report token counts (reasoning, commands, total output) per arm as a secondary metric.
 - No checkpoint selection on the eval set. Epochs and learning rate are fixed in advance and tuned only on a validation split of the training data.
 
-### 3.4 Retention and regression checks
+### **3.4 Retention and regression checks**
 
 | Check | Purpose |
 |---|---|
@@ -79,9 +81,9 @@ Why Terminal-Bench 4.1: open (Apache 2.0), real terminal sandbox with verifiable
 
 ---
 
-## 4. Phases
+## **4. Phases**
 
-### Phase 0: Feasibility gates (cap: 1 to 2 days)
+### **Phase 0: Feasibility gates (cap: 1 to 2 days)**
 
 All four gates must pass before Phase 2. Run on one `a100-large` (80 GB, $2.50/h) with a job timeout.
 
@@ -96,7 +98,7 @@ All four gates must pass before Phase 2. Run on one `a100-large` (80 GB, $2.50/h
 
 **If G0.2 fails (Docker unavailable on HF Jobs):** fall back to local Docker or a cloud VM with Docker for evaluation only; training still runs on HF Jobs.
 
-### Phase 1: Base evaluation and gate (about 1 day)
+### **Phase 1: Base evaluation and gate (about 1 day)**
 
 1. Run the full evaluation of Section 3.2 on the base model, 3 repeats on Terminal-Bench 4.1.
 2. Curate and verify the held-out dev set (see Phase 2, step 1).
@@ -104,7 +106,7 @@ All four gates must pass before Phase 2. Run on one `a100-large` (80 GB, $2.50/h
 4. **Gate rule (fixed now, before seeing results):** if base completion rate on the dev set is above 70%, stop and write a "no headroom" report. If below 70%, proceed.
 5. Freeze the target task list, the evaluation config and the harness commit in a manifest file.
 
-### Phase 2: Data (about 2 days, parallel with Phase 1)
+### **Phase 2: Data (about 2 days, parallel with Phase 1)**
 
 | Source | License | Use | Caveat |
 |---|---|---|---|
@@ -123,7 +125,7 @@ Steps:
 7. Cap sequence length at 4,096 tokens initially (trajectories average ~10K; truncate or filter longest).
 8. Record dataset revisions and SHA-256 hashes in a manifest.
 
-### Phase 3: Training (about 1 to 2 days)
+### **Phase 3: Training (about 1 to 2 days)**
 
 **Hardware:** BF16 LoRA, one GPU with at least 80 GB. HF's blog lists LoRA SFT on 1×H100 80 GB with microbatch 1 and gradient checkpointing **[verified]**. Prefer `h200` (141 GB, $5/h) for headroom with longer sequences. `a100-large` is tight at 4K sequences. Fallback: QLoRA (fits `l40sx1`, 48 GB, $1.80/h).
 
@@ -142,13 +144,13 @@ Steps:
 
 Run order: SFT-A at 5k trajectories first. If budget allows, an optional 1k vs 5k comparison to mirror Project 1's data-size study.
 
-### Phase 4: Final evaluation (about 1 day)
+### **Phase 4: Final evaluation (about 1 day)**
 
 1. Serve each adapter and run the Section 3.2 protocol on both the held-out dev set and Terminal-Bench 4.1, 3 repeats.
 2. Compute Section 3.3 statistics and Section 3.4 checks.
 3. Error analysis: bucket failures (wrong command, wrong file path, missed step, timeout, parse failure, sandbox error).
 
-### Phase 5: Publish (about 1 day)
+### **Phase 5: Publish (about 1 day)**
 
 - Adapter repo with model card (reuse the structure of the Project 1 README: quick start, prompt/template format, results, limitations, citation).
 - **Make the run archive public** or remove its links.
@@ -157,7 +159,7 @@ Run order: SFT-A at 5k trajectories first. If budget allows, an optional 1k vs 5
 
 ---
 
-## 5. Compute and budget
+## **5. Compute and budget**
 
 HF Jobs is pay-as-you-go, billed per minute. These are **caps to set as job timeouts**, not predictions. Real runtimes are unknown until Phase 0 measures tokens per second.
 
@@ -176,27 +178,26 @@ Upload `result/` and logs to the run archive at the end of every job so a timeou
 
 ---
 
-## 6. Repository layout (mirrors Project 1)
+## **6. Repository layout**
 
 ```
-project2-glimmer-terminal/
-  README.md              # model card
+muse_sft_terminal/
   PLAN.md                # this file
-  USAGE.md               # reproduce commands
-  HF_RUN.md              # cloud workflow
-  manifest.json          # harness commit, dataset revisions, target tasks
-  prep_data.py           # convert, mix, dedupe, canary/leakage gate
-  leak_check.py          # must pass before training and publishing
-  train_lora.py          # TRL + PEFT, 1.5 template, assistant-only loss
-  serve_and_eval.sh      # vLLM up, Harbor eval, upload
-  stats.py               # Wilson, McNemar, token stats
-  hf_job.py              # job runner
-  dev_tasks/             # held-out dev set task definitions
+  .gitignore             # exclude data, checkpoints, logs, outputs, secrets
+  configs/               # training and eval configs
+  src/                   # source scripts (prep_data, train_lora, eval, etc.)
+  data/                  # gitignored — prepared datasets
+  checkpoints/           # gitignored — training checkpoints
+  logs/                  # gitignored — training and eval logs
+  outputs/               # gitignored — model outputs and adapters
+  results/               # gitignored — evaluation results
 ```
+
+Source scripts (to be added in `src/`): `prep_data.py` (convert, mix, dedupe, canary/leakage gate), `leak_check.py` (must pass before training and publishing), `train_lora.py` (TRL + PEFT, 1.5 template, assistant-only loss), `serve_and_eval.sh` (vLLM up, Harbor eval, upload), `stats.py` (Wilson, McNemar, token stats), `hf_job.py` (job runner).
 
 ---
 
-## 7. Optional arm SFT-B: verified self-distillation
+## **7. Optional arm SFT-B: verified self-distillation**
 
 Rationale: Glimmer reasons by default and Meta warns that answer-only SFT can suppress that. SFT-B keeps the model's own reasoning format.
 
@@ -208,7 +209,7 @@ Run it only if SFT-A shows reasoning collapse or a regression.
 
 ---
 
-## 8. Risks
+## **8. Risks**
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
@@ -226,7 +227,7 @@ Run it only if SFT-A shows reasoning collapse or a regression.
 
 ---
 
-## 9. Open items to settle in Phase 0
+## **9. Open items to settle in Phase 0**
 
 1. Which vLLM version and parser spelling works for 1.5.
 2. Whether Docker works on HF Jobs (or need local/VM for eval).
@@ -239,7 +240,7 @@ Run it only if SFT-A shows reasoning collapse or a regression.
 
 ---
 
-## Appendix A: Command sketches (from the cited docs; adjust after Phase 0)
+## **Appendix A: Command sketches (from the cited docs; adjust after Phase 0)**
 
 ```bash
 # Serve (Meta 1.5 docs). Try --*-parser muse first, then muse_glimmer.
@@ -250,13 +251,13 @@ vllm serve meta-models/Muse-Glimmer-1.5-30B \
 
 # Run Terminal-Bench via Harbor against the running server
 harbor run --model MODEL_NAME --endpoint http://localhost:8000/v1 \
-  --task-dir ./dev_tasks --output-dir ./results
+  --output-dir ./results
 
 # Hardware list and live availability
 hf jobs hardware
 ```
 
-## Sources
+## **Sources**
 
 - Meta, Muse Glimmer post-training docs (1.5 RL-only, 1.0 SFT): https://dev.meta.ai/docs/muse-glimmer/post-training
 - Meta, run inference (vLLM flags for 1.5): https://dev.meta.ai/docs/muse-glimmer/deploy
@@ -270,3 +271,14 @@ hf jobs hardware
 - LiteCoder-Terminal-SFT: https://huggingface.co/datasets/LiteCoder/LiteCoder-Terminal-SFT
 - HF Jobs hardware and pricing: https://huggingface.co/docs/hub/jobs-pricing
 - Unsloth Glimmer fine-tuning guide (1.0): https://unsloth.ai/docs/models/muse-glimmer/train
+
+## Implementation correction (2026-12-20)
+
+The earlier readiness summary was premature. The runnable configuration is now
+`configs/train_config.yaml`; it pins model/data revisions and the Terminal-Bench
+2.0 task source. Older mentions of Terminal-Bench 4.1, dataset success filtering,
+old dependency pins, and command sketches above are superseded by USAGE.md.
+The corpus does not include per-row success evidence: curated vs strict policy
+is explicit and unknown-success counts are recorded. Local CPU validation uses
+synthetic data only; real data sampling is restricted to the remote CPU check.
+No GPU readiness or benchmark quality claim follows from a CPU-only pass.
