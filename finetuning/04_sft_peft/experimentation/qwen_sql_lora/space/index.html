@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen3 SQL SFT · +20.5 Points with 3,000 Training Examples</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --bg: #0c0f14;
+    --surface: #131820;
+    --surface-alt: #1b2230;
+    --line: #273041;
+    --heading: #f3f6fb;
+    --text: #ffffff;
+    --body: #d9e0ea;
+    --secondary: #9da8b8;
+    --tertiary: #7d899b;
+    --danger: #ff73c9;
+    --success: #8ce99a;
+    --blue: #73bbff;
+    --violet: #c572ff;
+    --indigo: #7287ff;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --radius-sm: 4px;
+    --radius: 6px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bg); color: var(--body); scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--body);
+    font-family: var(--sans);
+    font-size: 15.5px;
+    line-height: 1.7;
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-wrap: pretty;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(12, 15, 20, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    max-width: 1260px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .brand-tag {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+  }
+  .brand-sep { color: var(--tertiary); }
+  .brand-lead { color: var(--secondary); font-size: 13px; font-weight: 400; }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    flex-wrap: wrap;
+  }
+  .nav-links a {
+    color: var(--secondary);
+    text-decoration: none;
+    font-size: 12.5px;
+    white-space: nowrap;
+    transition: color 0.12s ease;
+  }
+  .nav-links a:hover { color: var(--text); }
+  .copy-md-btn {
+    position: relative;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--secondary);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 3px 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+  }
+  .copy-md-btn:hover,
+  .copy-md-btn:focus-visible {
+    color: var(--heading);
+    border-color: #3a465c;
+    background: var(--surface-alt);
+    outline: none;
+  }
+  .copy-md-btn::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    padding: 5px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    border: 1px solid #3a465c;
+    color: var(--heading);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.3;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-2px);
+    transition: opacity 0.1s ease 0.06s, transform 0.1s ease 0.06s;
+    z-index: 60;
+  }
+  .copy-md-btn::before {
+    content: "";
+    position: absolute;
+    right: 16px;
+    top: calc(100% + 5px);
+    width: 6px;
+    height: 6px;
+    background: var(--surface-alt);
+    border-left: 1px solid #3a465c;
+    border-top: 1px solid #3a465c;
+    transform: rotate(45deg) translateY(-2px);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.1s ease 0.06s, transform 0.1s ease 0.06s;
+    z-index: 61;
+  }
+  .copy-md-btn:hover::after,
+  .copy-md-btn:focus-visible::after {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .copy-md-btn:hover::before,
+  .copy-md-btn:focus-visible::before {
+    opacity: 1;
+    transform: rotate(45deg) translateY(0);
+  }
+
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 44px 28px 80px;
+  }
+
+  header.hero {
+    padding-bottom: 36px;
+    border-bottom: 1px solid var(--line);
+  }
+  h1 {
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: clamp(26px, 3vw, 37px);
+    line-height: 1.24;
+    letter-spacing: -0.025em;
+    color: var(--heading);
+    text-wrap: balance;
+    max-width: 100%;
+  }
+  .deck {
+    margin-top: 16px;
+    font-size: 16px;
+    line-height: 1.65;
+    color: var(--body);
+    max-width: 78ch;
+  }
+  .meta-strip {
+    margin-top: 24px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 26px;
+    font-size: 13px;
+  }
+  .meta-item { display: inline-flex; gap: 7px; align-items: baseline; }
+  .meta-k { color: var(--secondary); }
+  .meta-v { font-family: var(--mono); color: var(--text); font-size: 12.5px; }
+
+  .kpi-grid {
+    margin-top: 28px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .kpi-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--secondary);
+    margin-bottom: 8px;
+  }
+  .kpi-value {
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: clamp(20px, 2vw, 27px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  @media (max-width: 640px) {
+    .kpi-value { white-space: normal; }
+  }
+  .kpi-value.good { color: var(--success); }
+  .kpi-value.bad { color: var(--danger); }
+  .kpi-value.blue { color: var(--blue); }
+  .kpi-sub {
+    margin-top: 8px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  section { margin-top: 56px; }
+  section h2 {
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 22px;
+    line-height: 1.3;
+    letter-spacing: -0.018em;
+    color: var(--heading);
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  section h3 {
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 17px;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+    color: var(--heading);
+    margin: 28px 0 10px;
+  }
+  p { margin-bottom: 14px; max-width: 82ch; }
+  main a { color: var(--blue); text-decoration: none; }
+  main a:hover { text-decoration: underline; }
+  main a.ref-link {
+    color: var(--blue);
+    border-bottom: 1px dotted rgba(115, 187, 255, 0.48);
+    text-decoration: none;
+  }
+  main a.ref-link:hover {
+    border-bottom-style: solid;
+    border-bottom-color: var(--blue);
+    text-decoration: none;
+  }
+  strong { font-weight: 600; color: var(--text); }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    color: var(--heading);
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 1px 5px;
+  }
+
+  .figure-wrap {
+    margin: 24px 0 28px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .figure-wrap svg { display: block; width: 100%; height: auto; }
+
+  .callout {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    margin: 20px 0;
+  }
+  .callout-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 6px;
+  }
+  .callout p { font-size: 14.5px; line-height: 1.62; margin-bottom: 0; }
+
+  details {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 13px 18px;
+    margin: 16px 0;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+  }
+  details:hover { border-color: #3a465c; background: #161c26; }
+  details[open]:hover { background: var(--surface); }
+  details > summary {
+    cursor: pointer;
+    font-size: 14.5px;
+    font-weight: 500;
+    color: var(--heading);
+    list-style: none;
+    display: block;
+    position: relative;
+    padding: 2px 84px 2px 26px;
+    line-height: 1.5;
+    user-select: none;
+  }
+  details > summary::-webkit-details-marker,
+  details > summary::marker { display: none; content: ""; }
+  details > summary::before {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid var(--secondary);
+    border-bottom: 2px solid var(--secondary);
+    border-radius: 1px;
+    transform: translateY(-50%) rotate(-45deg);
+    transition: transform 0.16s ease, border-color 0.14s ease;
+  }
+  details > summary:hover::before,
+  details[open] > summary::before { border-color: var(--heading); }
+  details > summary::after {
+    content: "Expand";
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--secondary);
+    padding: 2px 7px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    transition: color 0.14s ease, border-color 0.14s ease;
+  }
+  details > summary:hover::after { color: var(--heading); border-color: #3a465c; }
+  details[open] > summary {
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  details[open] > summary::before {
+    top: calc(50% - 6px);
+    transform: translateY(-65%) rotate(45deg);
+  }
+  details[open] > summary::after { content: "Collapse"; top: calc(50% - 6px); }
+
+  .table-wrap {
+    overflow-x: auto;
+    margin: 18px 0 26px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  th {
+    text-align: left;
+    font-weight: 500;
+    font-size: 12.5px;
+    color: var(--secondary);
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  td {
+    padding: 11px 14px;
+    border-bottom: 1px solid #1d2534;
+    color: var(--body);
+    vertical-align: top;
+    line-height: 1.55;
+  }
+  tr:last-child td { border-bottom: none; }
+  th.num, td.num { text-align: right; }
+  td.bright { color: var(--text); font-weight: 500; }
+  td.good { color: var(--success); font-weight: 500; }
+  td.bad { color: var(--danger); font-weight: 500; }
+  .row-highlight { background: #171e2b; }
+
+  .code-block {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin: 16px 0 22px;
+    overflow-x: auto;
+  }
+  .code-block pre {
+    font-family: var(--mono);
+    font-size: 12.8px;
+    line-height: 1.6;
+    color: var(--text);
+    white-space: pre;
+  }
+  .copy-btn {
+    flex: none;
+    background: var(--surface);
+    color: var(--body);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 3px 10px;
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+  }
+  .copy-btn:hover { color: var(--text); border-color: var(--tertiary); background: var(--bg); }
+  .code-block > .copy-btn { position: absolute; top: 10px; right: 10px; }
+
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 14px 0 20px;
+  }
+  .filter-btn {
+    background: var(--surface);
+    color: var(--body);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 6px 12px;
+    font-family: var(--sans);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .filter-btn:hover { border-color: #3a465c; }
+  .filter-btn.active {
+    background: var(--text);
+    color: var(--bg);
+    border-color: var(--text);
+    font-weight: 600;
+  }
+
+  ul.clean-list {
+    list-style: none;
+    margin: 12px 0 18px;
+  }
+  ul.clean-list li {
+    position: relative;
+    padding-left: 18px;
+    margin-bottom: 10px;
+    max-width: 82ch;
+    line-height: 1.65;
+  }
+  ul.clean-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 11px;
+    width: 6px;
+    height: 1.5px;
+    background: var(--secondary);
+  }
+
+  footer.page-footer {
+    margin-top: 64px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--secondary);
+    line-height: 1.6;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px 24px;
+    flex-wrap: wrap;
+  }
+  .footer-md-link { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top">
+      <span class="brand-tag">qwen3-sql-sft</span>
+      <span class="brand-lead">Akshay Redekar</span>
+    </a>
+    <div class="nav-links">
+      <a href="#results">Results</a>
+      <a href="#comparison">1k vs 3k</a>
+      <a href="#training">Training</a>
+      <a href="#prompt">Prompt</a>
+      <a href="#limitations">Limitations</a>
+      <a href="#reproduce">Reproduce</a>
+      <a href="#links">Links</a>
+      <a href="https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora" target="_blank" rel="noopener" style="color: var(--blue);">Model &#8599;</a>
+      <button class="copy-md-btn" type="button" data-tooltip="Copy the write-up as Markdown" aria-label="Copy the write-up as Markdown">Copy MD</button>
+    </div>
+  </div>
+</nav>
+
+<main id="top" class="container">
+  <header class="hero">
+    <h1>Qwen3-0.6B SQL SFT: +20.5 Points with 3,000 Training Examples</h1>
+    <p class="deck">Supervised fine-tuning of Qwen3-0.6B on 3,000 Spider examples raises quick execution accuracy from 37.0% to 57.5% on the same 600 dev questions across 20 databases. LoRA rank 16, two epochs, BF16 on a single NVIDIA L4 &mdash; 34.5 minutes of training.</p>
+    <div class="meta-strip">
+      <span class="meta-item"><span class="meta-k">Base model</span><span class="meta-v"><a class="ref-link" href="https://huggingface.co/Qwen/Qwen3-0.6B" target="_blank" rel="noopener">Qwen/Qwen3-0.6B</a></span></span>
+      <span class="meta-item"><span class="meta-k">Fine-tuned</span><span class="meta-v"><a class="ref-link" href="https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora" target="_blank" rel="noopener">akshayredekar77/qwen3-0.6b-sql-sft-lora</a></span></span>
+      <span class="meta-item"><span class="meta-k">Dataset</span><span class="meta-v"><a class="ref-link" href="https://huggingface.co/datasets/xlangai/spider" target="_blank" rel="noopener">xlangai/spider</a></span></span>
+      <span class="meta-item"><span class="meta-k">Method</span><span class="meta-v">LoRA SFT &middot; r=16 &middot; &alpha;=32</span></span>
+      <span class="meta-item"><span class="meta-k">Hardware</span><span class="meta-v">NVIDIA L4 (HF Jobs)</span></span>
+      <span class="meta-item"><span class="meta-k">Training</span><span class="meta-v">3,000 examples &middot; 34.52 min</span></span>
+      <span class="meta-item"><span class="meta-k">Eval</span><span class="meta-v">600 questions &middot; 20 databases</span></span>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Execution Accuracy Gain</div>
+        <div class="kpi-value good">+20.5 pp</div>
+        <div class="kpi-sub">37.0% &rarr; 57.5% &middot; 55.4% relative improvement</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">SFT Accuracy (600 questions)</div>
+        <div class="kpi-value good">57.5%</div>
+        <div class="kpi-sub">345/600 correct &middot; Wilson 95% CI: 53.5&ndash;61.4%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Paired McNemar p-value</div>
+        <div class="kpi-value blue">3.69&times;10&#8315;&#178;&#178;</div>
+        <div class="kpi-sub">149 fixes &middot; 26 regressions &middot; 123 net correct</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Valid SQL Rate</div>
+        <div class="kpi-value">81.0%</div>
+        <div class="kpi-sub">Base: 71.0% &middot; +10.0 pp &middot; 0 execution errors</div>
+      </div>
+    </div>
+  </header>
+
+  <section id="results">
+    <h2>1. Results &mdash; 600 dev questions, 20 databases</h2>
+    <p>
+      The latest experiment trained on <strong>3,000 Spider training examples</strong> and evaluated the base model (zero-shot) and the SFT adapter on the <strong>same 600 dev questions across all 20 dev databases</strong>. The 3-shot baseline was skipped for this run. Data selection uses seed 42.
+    </p>
+
+    <div class="figure-wrap">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 380" width="1160" height="380" role="img" aria-label="Bar chart comparing base zero-shot vs SFT adapter on execution accuracy and valid SQL rate">
+        <rect x="0" y="0" width="1160" height="380" fill="#0c0f14"/>
+        <rect x="0.5" y="0.5" width="1159" height="379" fill="none" stroke="#273041" stroke-width="1"/>
+        <text x="40" y="42" font-family="Inter, sans-serif" font-weight="600" font-size="18" fill="#f3f6fb">Execution accuracy and valid SQL rate (600 questions)</text>
+        <text x="40" y="66" font-family="Inter, sans-serif" font-size="12.5" fill="#9da8b8">Same questions, same prompt, same scorer &mdash; base zero-shot vs 3k SFT adapter</text>
+
+        <!-- Chart area: x=80 to x=1100, y=100 to y=320 -->
+        <!-- Y axis: 0% at y=320, 100% at y=100 -->
+        <line x1="80" y1="320" x2="1100" y2="320" stroke="#273041" stroke-width="1"/>
+        <line x1="80" y1="100" x2="80" y2="320" stroke="#273041" stroke-width="1"/>
+
+        <!-- Y axis labels -->
+        <text x="70" y="324" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">0%</text>
+        <text x="70" y="269" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">25%</text>
+        <text x="70" y="214" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">50%</text>
+        <text x="70" y="159" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">75%</text>
+        <text x="70" y="104" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">100%</text>
+        <line x1="80" y1="265" x2="1100" y2="265" stroke="#1d2534" stroke-width="1" stroke-dasharray="4 4"/>
+        <line x1="80" y1="210" x2="1100" y2="210" stroke="#1d2534" stroke-width="1" stroke-dasharray="4 4"/>
+        <line x1="80" y1="155" x2="1100" y2="155" stroke="#1d2534" stroke-width="1" stroke-dasharray="4 4"/>
+
+        <!-- Group 1: Execution Accuracy -->
+        <text x="300" y="350" font-family="Inter, sans-serif" font-size="13" font-weight="500" fill="#d9e0ea" text-anchor="middle">Execution Accuracy</text>
+        <!-- Base bar: 37% -> height = 320 - 37*2.2 = 320-81.4 = 238.6 -->
+        <rect x="180" y="238.6" width="80" height="81.4" fill="#7287ff" rx="3"/>
+        <text x="220" y="230" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">37.0%</text>
+        <text x="220" y="338" font-family="Inter, sans-serif" font-size="11.5" fill="#9da8b8" text-anchor="middle">Base</text>
+        <!-- SFT bar: 57.5% -> height = 320 - 57.5*2.2 = 320-126.5 = 193.5 -->
+        <rect x="280" y="193.5" width="80" height="126.5" fill="#8ce99a" rx="3"/>
+        <text x="320" y="185" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#8ce99a" text-anchor="middle">57.5%</text>
+        <text x="320" y="338" font-family="Inter, sans-serif" font-size="11.5" fill="#9da8b8" text-anchor="middle">SFT</text>
+        <!-- Delta annotation -->
+        <text x="250" y="130" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#8ce99a" text-anchor="middle">+20.5 pp</text>
+
+        <!-- Group 2: Valid SQL -->
+        <text x="700" y="350" font-family="Inter, sans-serif" font-size="13" font-weight="500" fill="#d9e0ea" text-anchor="middle">Valid SQL Rate</text>
+        <!-- Base bar: 71% -> height = 320 - 71*2.2 = 320-156.2 = 163.8 -->
+        <rect x="580" y="163.8" width="80" height="156.2" fill="#7287ff" rx="3"/>
+        <text x="620" y="155" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">71.0%</text>
+        <text x="620" y="338" font-family="Inter, sans-serif" font-size="11.5" fill="#9da8b8" text-anchor="middle">Base</text>
+        <!-- SFT bar: 81% -> height = 320 - 81*2.2 = 320-178.2 = 141.8 -->
+        <rect x="680" y="141.8" width="80" height="178.2" fill="#8ce99a" rx="3"/>
+        <text x="720" y="133" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#8ce99a" text-anchor="middle">81.0%</text>
+        <text x="720" y="338" font-family="Inter, sans-serif" font-size="11.5" fill="#9da8b8" text-anchor="middle">SFT</text>
+        <text x="650" y="100" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#8ce99a" text-anchor="middle">+10.0 pp</text>
+
+        <!-- Legend -->
+        <rect x="920" y="110" width="14" height="14" fill="#7287ff" rx="2"/>
+        <text x="940" y="122" font-family="Inter, sans-serif" font-size="12" fill="#9da8b8">Base zero-shot</text>
+        <rect x="920" y="132" width="14" height="14" fill="#8ce99a" rx="2"/>
+        <text x="940" y="144" font-family="Inter, sans-serif" font-size="12" fill="#9da8b8">SFT adapter (3k)</text>
+      </svg>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th class="num">Correct</th>
+            <th class="num">Execution Accuracy</th>
+            <th class="num">Valid SQL</th>
+            <th class="num">Wilson 95% CI</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="bright">Qwen3-0.6B, zero-shot</td>
+            <td class="num">222 / 600</td>
+            <td class="num">37.0%</td>
+            <td class="num">71.0%</td>
+            <td class="num">33.2&ndash;40.9%</td>
+          </tr>
+          <tr class="row-highlight">
+            <td class="bright">Qwen3-0.6B + SQL LoRA (3k)</td>
+            <td class="num bright">345 / 600</td>
+            <td class="num good">57.5%</td>
+            <td class="num good">81.0%</td>
+            <td class="num">53.5&ndash;61.4%</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>
+      The adapter answered <strong>123 more questions correctly</strong>. In the paired comparison, <strong>149 base failures became correct</strong> and <strong>26 base successes became incorrect</strong> (McNemar p = 3.69 &times; 10&#8315;&#178;&#178;; the console's p = 0.0000 is rounding, not literally zero). Base had 2 execution errors (timeout, row limit); SFT had 0.
+    </p>
+
+    <div class="callout">
+      <div class="callout-title">What "quick execution accuracy" means</div>
+      <p>
+        Generated SQL is executed against the real SQLite database and its result set is compared to the reference query's result set. This is a project-level metric &mdash; not the official Spider test-suite score. The quick comparison ignores row ordering and duplicate multiplicity, so a semantically different query can occasionally return matching rows by coincidence.
+      </p>
+    </div>
+  </section>
+
+  <section id="comparison">
+    <h2>2. Fair comparison &mdash; 1k vs 3k on the same 200 questions</h2>
+    <p>
+      An earlier 1,000-example adapter scored 51% on a different 200-question subset. Prediction matching confirmed that <strong>all 200 of those questions also appear in the latest 600-question evaluation</strong>, so the two adapters can be compared on exactly the same questions &mdash; no new GPU run needed.
+    </p>
+
+    <div class="callout">
+      <div class="callout-title">Do not compare 51%/200 vs 57.5%/600 directly</div>
+      <p>
+        Those aggregate percentages use different evaluation sets. The base model itself scores 39% on the 200-question subset vs 37% on the 600-question set. Only the matched 200-question comparison below is controlled.
+      </p>
+    </div>
+
+    <div class="figure-wrap">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 340" width="1160" height="340" role="img" aria-label="Bar chart showing learning curve on the same 200 matched questions: base 39%, 1k adapter 51%, 3k adapter 61%">
+        <rect x="0" y="0" width="1160" height="340" fill="#0c0f14"/>
+        <rect x="0.5" y="0.5" width="1159" height="339" fill="none" stroke="#273041" stroke-width="1"/>
+        <text x="40" y="42" font-family="Inter, sans-serif" font-weight="600" font-size="18" fill="#f3f6fb">Learning curve on the same 200 matched questions</text>
+        <text x="40" y="66" font-family="Inter, sans-serif" font-size="12.5" fill="#9da8b8">All three models evaluated on identical questions &mdash; prediction matching verified</text>
+
+        <!-- Chart area: y=100 (100%) to y=280 (0%) -->
+        <line x1="80" y1="280" x2="1100" y2="280" stroke="#273041" stroke-width="1"/>
+        <line x1="80" y1="100" x2="80" y2="280" stroke="#273041" stroke-width="1"/>
+        <text x="70" y="284" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">0%</text>
+        <text x="70" y="229" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">25%</text>
+        <text x="70" y="174" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">50%</text>
+        <text x="70" y="119" font-family="Inter, sans-serif" font-size="11" fill="#9da8b8" text-anchor="end">75%</text>
+        <line x1="80" y1="235" x2="1100" y2="235" stroke="#1d2534" stroke-width="1" stroke-dasharray="4 4"/>
+        <line x1="80" y1="190" x2="1100" y2="190" stroke="#1d2534" stroke-width="1" stroke-dasharray="4 4"/>
+        <line x1="80" y1="145" x2="1100" y2="145" stroke="#1d2534" stroke-width="1" stroke-dasharray="4 4"/>
+
+        <!-- Base: 39% -> y = 280 - 39*1.8 = 280-70.2 = 209.8 -->
+        <rect x="200" y="209.8" width="100" height="70.2" fill="#7287ff" rx="3"/>
+        <text x="250" y="201" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#ffffff" text-anchor="middle">39.0%</text>
+        <text x="250" y="300" font-family="Inter, sans-serif" font-size="12" fill="#9da8b8" text-anchor="middle">Base zero-shot</text>
+        <text x="250" y="316" font-family="JetBrains Mono, monospace" font-size="11" fill="#7d899b" text-anchor="middle">78/200</text>
+
+        <!-- 1k: 51% -> y = 280 - 51*1.8 = 280-91.8 = 188.2 -->
+        <rect x="430" y="188.2" width="100" height="91.8" fill="#73bbff" rx="3"/>
+        <text x="480" y="180" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#73bbff" text-anchor="middle">51.0%</text>
+        <text x="480" y="300" font-family="Inter, sans-serif" font-size="12" fill="#9da8b8" text-anchor="middle">1k adapter</text>
+        <text x="480" y="316" font-family="JetBrains Mono, monospace" font-size="11" fill="#7d899b" text-anchor="middle">102/200</text>
+
+        <!-- 3k: 61% -> y = 280 - 61*1.8 = 280-109.8 = 170.2 -->
+        <rect x="660" y="170.2" width="100" height="109.8" fill="#8ce99a" rx="3"/>
+        <text x="710" y="162" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#8ce99a" text-anchor="middle">61.0%</text>
+        <text x="710" y="300" font-family="Inter, sans-serif" font-size="12" fill="#9da8b8" text-anchor="middle">3k adapter</text>
+        <text x="710" y="316" font-family="JetBrains Mono, monospace" font-size="11" fill="#7d899b" text-anchor="middle">122/200</text>
+
+        <!-- Delta arrows -->
+        <text x="365" y="150" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#73bbff" text-anchor="middle">+12 pp</text>
+        <text x="595" y="130" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#8ce99a" text-anchor="middle">+10 pp</text>
+
+        <!-- Right side: stats -->
+        <text x="880" y="130" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#f3f6fb">3k vs 1k (matched):</text>
+        <text x="880" y="155" font-family="Inter, sans-serif" font-size="12.5" fill="#d9e0ea">26 fixes &middot; 6 regressions</text>
+        <text x="880" y="178" font-family="Inter, sans-serif" font-size="12.5" fill="#d9e0ea">+10 pp (19.6% relative)</text>
+        <text x="880" y="201" font-family="Inter, sans-serif" font-size="12.5" fill="#d9e0ea">McNemar p = 0.000535</text>
+        <text x="880" y="224" font-family="Inter, sans-serif" font-size="12.5" fill="#9da8b8">Base predictions identical</text>
+        <text x="880" y="247" font-family="Inter, sans-serif" font-size="12.5" fill="#9da8b8">across both runs</text>
+      </svg>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th class="num">Correct (same 200)</th>
+            <th class="num">Accuracy</th>
+            <th class="num">Wilson 95% CI</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="bright">Base zero-shot</td>
+            <td class="num">78 / 200</td>
+            <td class="num">39.0%</td>
+            <td class="num">32.5&ndash;45.9%</td>
+          </tr>
+          <tr>
+            <td class="bright">Adapter, 1,000 training examples</td>
+            <td class="num">102 / 200</td>
+            <td class="num">51.0%</td>
+            <td class="num">44.1&ndash;57.8%</td>
+          </tr>
+          <tr class="row-highlight">
+            <td class="bright">Adapter, 3,000 training examples</td>
+            <td class="num bright">122 / 200</td>
+            <td class="num good">61.0%</td>
+            <td class="num">54.1&ndash;67.5%</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>
+      On this matched subset the 3k adapter gains <strong>10 percentage points</strong> over the 1k adapter (19.6% relative): it fixed 26 earlier failures and regressed on 6 earlier successes (McNemar p = 0.000535). Base predictions were identical across both runs on these 200 questions. This is a retrospective shared-dev comparison, not an untouched test benchmark.
+    </p>
+  </section>
+
+  <section id="training">
+    <h2>3. Training configuration</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Setting</th><th>Value</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="bright">Base model</td><td><code>Qwen/Qwen3-0.6B</code> (revision <code>c1899de2</code>)</td></tr>
+          <tr><td class="bright">Method</td><td>LoRA SFT via TRL <code>SFTTrainer</code> + PEFT</td></tr>
+          <tr><td class="bright">LoRA r / &alpha; / dropout</td><td>16 / 32 / 0.05</td></tr>
+          <tr><td class="bright">Target modules</td><td>All linear layers</td></tr>
+          <tr><td class="bright">Epochs / LR / schedule</td><td>2 / 2e-4 / cosine, warmup 0.05</td></tr>
+          <tr><td class="bright">Batch / grad accumulation</td><td>1 / 16</td></tr>
+          <tr><td class="bright">Max sequence length</td><td>4,096 tokens</td></tr>
+          <tr><td class="bright">Precision</td><td>BF16 (no quantization)</td></tr>
+          <tr><td class="bright">Gradient checkpointing</td><td>Enabled</td></tr>
+          <tr><td class="bright">Loss</td><td>Completion-only (prompt tokens masked with -100)</td></tr>
+          <tr><td class="bright">Seed</td><td>42</td></tr>
+          <tr><td class="bright">Hardware</td><td>NVIDIA L4 (HF Jobs)</td></tr>
+          <tr><td class="bright">Training time (3k)</td><td>34.52 min (376 optimizer steps)</td></tr>
+          <tr><td class="bright">Peak VRAM</td><td>5.58 GB</td></tr>
+          <tr><td class="bright">Final validation loss</td><td>0.3205</td></tr>
+          <tr><td class="bright">Truncation</td><td class="good">Zero overlength examples, zero lost end tokens</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <details>
+      <summary>Framework versions and release details</summary>
+      <p><strong>Framework versions:</strong> PyTorch 2.8.0+cu128 &middot; Transformers 4.56.2 &middot; TRL 0.23.1 &middot; PEFT 0.17.1 &middot; Datasets 4.1.1</p>
+      <p><strong>Released artifact:</strong> Full merged FP32 model (~2.38 GB) at <a class="ref-link" href="https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora" target="_blank" rel="noopener">akshayredekar77/qwen3-0.6b-sql-sft-lora</a>. No separate adapter attachment needed. Merge/reload logit checks and generation smoke test passed. The 57.5% benchmark was measured with the original BF16 adapter runtime; the merged FP32 checkpoint has not had a separate 600-question evaluation.</p>
+    </details>
+  </section>
+
+  <section id="prompt">
+    <h2>4. Prompt format</h2>
+    <p>The exact prompt used in training and evaluation:</p>
+    <div class="code-block">
+      <button class="copy-btn" type="button">Copy</button>
+      <pre>Schema:
+CREATE TABLE employees (id INTEGER, name TEXT, department TEXT);
+CREATE TABLE departments (id INTEGER, name TEXT, budget REAL);
+
+Question: How many employees work in Sales?
+
+Return only the SQL query.</pre>
+    </div>
+    <p>Expected output (SQL only, no explanation):</p>
+    <div class="code-block">
+      <button class="copy-btn" type="button">Copy</button>
+      <pre>SELECT COUNT(*) FROM employees WHERE department = 'Sales';</pre>
+    </div>
+    <ul class="clean-list">
+      <li>Schema block contains all <code>CREATE TABLE</code> statements, separated by newlines</li>
+      <li>Chat template uses <code>enable_thinking=False</code> (no <code>&lt;think&gt;</code> block)</li>
+      <li>Generation is greedy (<code>do_sample=False</code>) with <code>max_new_tokens=256</code></li>
+      <li>Loss is computed on SQL completion tokens + <code>&lt;|im_end|&gt;</code> only</li>
+    </ul>
+  </section>
+
+  <section id="limitations">
+    <h2>5. Limitations</h2>
+    <div class="callout">
+      <div class="callout-title">Read these before citing any number</div>
+      <p>These are quick SQLite execution scores, not official Spider test-suite results. Do not claim production readiness or official benchmark ranking.</p>
+    </div>
+    <ul class="clean-list">
+      <li><strong>Not official Spider scores.</strong> The official <a class="ref-link" href="https://github.com/taoyds/test-suite-sql-eval" target="_blank" rel="noopener">test-suite evaluation</a> is a separate step and has not been run.</li>
+      <li><strong>Dev data reuse.</strong> Results come from a 600-question dev subset also used for validation-loss monitoring. The 200-question matched comparison is retrospective. Neither is an untouched test set.</li>
+      <li><strong>Quick scoring is lenient.</strong> It ignores row order and duplicate multiplicity, and can accept semantically different queries with coincidentally matching results on one database.</li>
+      <li><strong>Execution limits.</strong> Five-second SQL deadline and 10,000-row result limit; failures count as incorrect.</li>
+      <li><strong>Subset, not full dev.</strong> 600 questions is not the full 1,034-example official dev set.</li>
+      <li><strong>No forgetting evaluation.</strong> General-capability retention has not been measured.</li>
+      <li><strong>Remaining errors.</strong> Invalid joins, table-name errors, and omitted filters persist (e.g., 17/67 on world_1, 18/57 on car_1).</li>
+    </ul>
+  </section>
+
+  <section id="reproduce">
+    <h2>6. Reproduce</h2>
+    <p>Full source and documentation: <a class="ref-link" href="https://github.com/Akshayredekar07/All-about-finetuning" target="_blank" rel="noopener">github.com/Akshayredekar07/All-about-finetuning</a> under <code>finetuning/04_sft_peft/experimentation/qwen_sql_lora/</code>.</p>
+
+    <h3>Use the released model</h3>
+    <div class="code-block">
+      <button class="copy-btn" type="button">Copy</button>
+      <pre>import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model_id = "akshayredekar77/qwen3-0.6b-sql-sft-lora"
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForCausalLM.from_pretrained(
+    model_id, torch_dtype=torch.bfloat16, device_map="auto"
+)
+
+schema = "CREATE TABLE employees (id INTEGER, name TEXT, department TEXT);"
+question = "How many employees work in Sales?"
+prompt = f"Schema:\n{schema}\n\nQuestion: {question}\n\nReturn only the SQL query."
+
+text = tokenizer.apply_chat_template(
+    [{"role": "user", "content": prompt}],
+    tokenize=False, add_generation_prompt=True, enable_thinking=False,
+)
+inputs = tokenizer([text], return_tensors="pt").to(model.device)
+output = model.generate(**inputs, max_new_tokens=256, do_sample=False)
+sql = tokenizer.decode(output[0][inputs.input_ids.shape[1]:], skip_special_tokens=True)
+print(sql)</pre>
+    </div>
+
+    <details>
+      <summary>Training pipeline commands (HF Jobs cloud GPU)</summary>
+      <div class="code-block">
+        <button class="copy-btn" type="button">Copy</button>
+        <pre># Build the job bundle
+python build_hf_job.py
+
+# Smoke test (~$0.40)
+hf jobs uv run --flavor l4x1 --python 3.12 --timeout 30m \
+  --secrets HF_TOKEN outputs/hf_job.py --stage smoke --skip_3shot
+
+# Full 3k run (~$1.60 for 2h budget)
+hf jobs uv run --flavor l4x1 --python 3.12 --timeout 2h \
+  --secrets HF_TOKEN outputs/hf_job.py --stage full \
+  --train 3000 --val 600 --skip_3shot</pre>
+      </div>
+      <p>Reading order: <code>prep_data.py</code> &rarr; <code>train_lora.py</code> &rarr; <code>eval_baseline.py</code> &rarr; <code>hf_job.py</code>. See <code>PROJECT.md</code> in the repository for the full operational guide.</p>
+    </details>
+  </section>
+
+  <section id="links">
+    <h2>7. Links and attribution</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Resource</th><th>Link</th><th>License</th></tr></thead>
+        <tbody>
+          <tr><td class="bright">Base model</td><td><a class="ref-link" href="https://huggingface.co/Qwen/Qwen3-0.6B" target="_blank" rel="noopener">Qwen/Qwen3-0.6B</a></td><td>Apache 2.0</td></tr>
+          <tr><td class="bright">Released model</td><td><a class="ref-link" href="https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora" target="_blank" rel="noopener">akshayredekar77/qwen3-0.6b-sql-sft-lora</a></td><td>Apache 2.0</td></tr>
+          <tr><td class="bright">Source code</td><td><a class="ref-link" href="https://github.com/Akshayredekar07/All-about-finetuning" target="_blank" rel="noopener">GitHub</a></td><td>&mdash;</td></tr>
+          <tr><td class="bright">Dataset</td><td><a class="ref-link" href="https://huggingface.co/datasets/xlangai/spider" target="_blank" rel="noopener">xlangai/spider</a></td><td>CC BY-SA 4.0</td></tr>
+          <tr><td class="bright">SQLite databases</td><td><a class="ref-link" href="https://huggingface.co/datasets/HAL-9001/spider-databases" target="_blank" rel="noopener">HAL-9001/spider-databases</a></td><td>CC BY-SA 4.0</td></tr>
+          <tr><td class="bright">Spider project</td><td><a class="ref-link" href="https://yale-lily.github.io/spider" target="_blank" rel="noopener">yale-lily.github.io/spider</a></td><td>&mdash;</td></tr>
+          <tr><td class="bright">Official scorer</td><td><a class="ref-link" href="https://github.com/taoyds/test-suite-sql-eval" target="_blank" rel="noopener">test-suite-sql-eval</a></td><td>&mdash;</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Spider: Tao Yu et al., <em>Spider: A Large-Scale Human-Labeled Dataset for Complex and Cross-Domain Semantic Parsing and Text-to-SQL Task</em>, EMNLP 2018. No Spider data is redistributed &mdash; only the trained model weights.</p>
+  </section>
+
+  <footer class="page-footer">
+    <div>Qwen3-0.6B SQL SFT &middot; LoRA r=16 &middot; Spider 3k &middot; NVIDIA L4 &middot; Akshay Redekar</div>
+    <a class="ref-link footer-md-link" href="https://github.com/Akshayredekar07/All-about-finetuning" target="_blank" rel="noopener">Source on GitHub</a>
+  </footer>
+</main>
+
+<script id="report-markdown" type="text/markdown">
+# Qwen3-0.6B SQL SFT: +20.5 Points with 3,000 Training Examples
+
+**Author:** Akshay Redekar · **Model:** `Qwen/Qwen3-0.6B` · **Dataset:** `xlangai/spider` · **Method:** LoRA SFT (r=16, α=32) · **Hardware:** NVIDIA L4
+
+## 1. Results — 600 dev questions, 20 databases
+
+Trained on 3,000 Spider examples, evaluated on the same 600 dev questions across all 20 dev databases. 3-shot baseline skipped.
+
+| Model | Correct | Execution Accuracy | Valid SQL | Wilson 95% CI |
+|---|---:|---:|---:|---|
+| Qwen3-0.6B, zero-shot | 222/600 | 37.0% | 71.0% | 33.2–40.9% |
+| Qwen3-0.6B + SQL LoRA (3k) | **345/600** | **57.5%** | **81.0%** | 53.5–61.4% |
+
+Gain: **+20.5 pp** (55.4% relative). Paired McNemar: 149 fixes, 26 regressions, p = 3.69×10⁻²².
+
+## 2. Fair comparison — 1k vs 3k on the same 200 questions
+
+Prediction matching confirmed all 200 earlier questions occur in the 600-question evaluation.
+
+| Model | Correct (same 200) | Accuracy | Wilson 95% CI |
+|---|---:|---:|---|
+| Base zero-shot | 78/200 | 39.0% | 32.5–45.9% |
+| 1k adapter | 102/200 | 51.0% | 44.1–57.8% |
+| 3k adapter | **122/200** | **61.0%** | 54.1–67.5% |
+
+3k vs 1k: +10 pp (19.6% relative), 26 fixes / 6 regressions, McNemar p = 0.000535.
+Do NOT compare 51%/200 vs 57.5%/600 directly — different evaluation sets.
+
+## 3. Training configuration
+
+LoRA r=16, α=32, dropout=0.05, all-linear targets. 2 epochs, LR 2e-4 cosine, warmup 0.05. Batch 1 × grad accum 16. Max length 4096. BF16, gradient checkpointing. Seed 42. NVIDIA L4. 34.52 min, 5.58 GB peak VRAM, final val loss 0.3205. Zero truncation.
+
+## 4. Prompt format
+
+```
+Schema:
+CREATE TABLE employees (id INTEGER, name TEXT, department TEXT);
+
+Question: How many employees work in Sales?
+
+Return only the SQL query.
+```
+
+## 5. Limitations
+
+- Quick SQLite execution scores, NOT official Spider test-suite results
+- Dev data also monitored during training — not an untouched test set
+- Quick scoring ignores row order/duplicates; can accept coincidentally matching queries
+- 5-second SQL deadline, 10,000-row limit
+- 600 questions is not the full 1,034-example dev set
+- No general-capability retention evaluation
+
+## Links
+
+- Model: https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora
+- Code: https://github.com/Akshayredekar07/All-about-finetuning
+- Dataset: https://huggingface.co/datasets/xlangai/spider
+</script>
+
+<script>
+function _copyText(text, btn, doneLabel) {
+  const flash = (label = doneLabel || 'Copied') => {
+    const prev = btn.dataset.label || btn.textContent;
+    btn.dataset.label = prev;
+    btn.textContent = label;
+    setTimeout(() => { btn.textContent = prev; }, 1400);
+  };
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { flash(document.execCommand('copy') ? undefined : 'Copy failed'); }
+    catch { flash('Copy failed'); }
+    finally { document.body.removeChild(ta); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => flash()).catch(fallback);
+  } else { fallback(); }
+}
+document.querySelectorAll('.copy-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const host = btn.closest('.code-block') || btn.parentElement;
+    const pre = host ? host.querySelector('pre') : null;
+    if (!pre) return;
+    _copyText(pre.textContent.trim(), btn, 'Copied');
+  });
+});
+const _mdBtn = document.querySelector('.copy-md-btn');
+if (_mdBtn) {
+  _mdBtn.addEventListener('click', () => {
+    const el = document.getElementById('report-markdown');
+    if (el && el.textContent) {
+      _copyText(el.textContent.trim(), _mdBtn, 'Copied MD');
+    }
+  });
+}
+</script>
+</body>
+</html>

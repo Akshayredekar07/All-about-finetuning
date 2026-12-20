@@ -17,7 +17,7 @@ tags:
   - spider
 ---
 
-# **Qwen3 SQL SFT — Full Model**
+# **Qwen3-0.6B SQL SFT with LoRA**
 
 *Text-to-SQL on Spider — supervised fine-tuning of Qwen3-0.6B, +20.5pp execution accuracy (37% → 57.5%)*
 
@@ -28,13 +28,13 @@ tags:
 
 This project adapts [Qwen/Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) for text-to-SQL using supervised fine-tuning and LoRA. Given SQLite table definitions and a question, it generates SQL. Training updates a small adapter while the base stays frozen; the released full checkpoint merges those learned changes into the base weights.
 
-**Full model:** [akshayredekar77/qwen3-0.6b-sql-lora-merged](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-lora-merged). The private repository contains approximately 2.38 GB of FP32 model weights, tokenizer, configuration, license, and merge provenance. Load it directly with Transformers; separate adapter attachment is not required. The source run and its original adapter remain unchanged.
+**Public model:** [akshayredekar77/qwen3-0.6b-sql-sft-lora](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora). The public repository contains approximately 2.38 GB of FP32 model weights, tokenizer, configuration, license, and release provenance. Anyone can download the model; authentication is not required for public access. Load it directly with Transformers; separate adapter attachment is not required. The source run and its original adapter remain unchanged.
 
 **Measured result:** training on 3,000 Spider examples raised quick execution accuracy from **37.0% to 57.5%** on the same 600 dev questions: **+20.5 percentage points** (55.4% relative), paired McNemar p = 3.69 × 10⁻²². This is a project-level execution comparison, not an official Spider test-suite score.
 
 The 600-question score was measured using the original BF16 adapter runtime. The merged FP32 release passed two before/after logit checks, saved-model reload checks, and a generation smoke test; it has not been separately evaluated on all 600 questions.
 
-[Base model](https://huggingface.co/Qwen/Qwen3-0.6B) · [Dataset](https://huggingface.co/datasets/xlangai/spider) · [Code and docs](https://github.com/Akshayredekar07/All-about-finetuning) · [Run archive](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-lora-runs)
+[Base model](https://huggingface.co/Qwen/Qwen3-0.6B) · [Dataset](https://huggingface.co/datasets/xlangai/spider) · [Code and docs](https://github.com/Akshayredekar07/All-about-finetuning) · [Interactive write-up](https://huggingface.co/spaces/akshayredekar77/qwen3-sql-sft)
 
 ---
 
@@ -58,7 +58,7 @@ The 600-question score was measured using the original BF16 adapter runtime. The
 ```python
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
-model_id = "akshayredekar77/qwen3-0.6b-sql-lora-merged"
+model_id = "akshayredekar77/qwen3-0.6b-sql-sft-lora"
 
 tokenizer = AutoTokenizer.from_pretrained(model_id)
 model = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=torch.bfloat16, device_map="auto")
@@ -78,7 +78,7 @@ inputs = tokenizer([text], return_tensors="pt").to(model.device)
 output = model.generate(**inputs, max_new_tokens=256, do_sample=False)  # greedy, as in evaluation
 sql = tokenizer.decode(output[0][inputs.input_ids.shape[1]:], skip_special_tokens=True).strip()
 print(sql)
-# Expected: SELECT COUNT(*) FROM employees WHERE department = 'Sales';
+# Illustrative target: SELECT COUNT(*) FROM employees WHERE department = 'Sales';
 ```
 
 The adapter was trained on one fixed prompt format, so inference must use the same one. See [Prompt Format](#prompt-format).
@@ -139,8 +139,9 @@ On this matched subset the 3k adapter gains 10 points over the 1k adapter (19.6%
 
 The 1k run also tested a 3-shot base prompt: 62 / 200 (31%). That result is specific to its prompt and example choice and does not show that few-shot prompting generally lowers accuracy.
 
-> Detailed evaluation summaries and prediction files are in the run archive, which is currently private and requires access.
-> [Latest evaluation summary](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-lora-runs/blob/main/runs/full-6b279780b24e6835cb5bdbde/results/eval_summary.json) · [Latest run](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-lora-runs/tree/main/runs/full-6b279780b24e6835cb5bdbde) · [Earlier 1k evaluation](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-lora-runs/tree/main/runs/eval-6b2786771ba84414f2874a2c)
+Public release evidence: [evaluation summary](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora/blob/main/adapter_eval_summary.json) · [training summary](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora/blob/main/training_summary.json) · [release provenance](https://huggingface.co/akshayredekar77/qwen3-0.6b-sql-sft-lora/blob/main/merge_provenance.json).
+
+The historical per-question run archive remains private. The public model repository includes the measured 600-question evaluation summary and training/release metadata.
 
 ---
 
@@ -211,7 +212,7 @@ Suggested reading order: data preparation (`prep_data.py`) → training (`train_
 
 ## **License and Attribution**
 
-The merged model is released under Apache-2.0, with the upstream Qwen license included. The [Qwen3-0.6B model card](https://huggingface.co/Qwen/Qwen3-0.6B) lists Apache-2.0. The [Spider dataset](https://huggingface.co/datasets/xlangai/spider) and its [SQLite mirror](https://huggingface.co/datasets/HAL-9001/spider-databases) list CC BY-SA 4.0. Preserve upstream notices and dataset attribution when distributing artifacts. No Spider data is redistributed in the full model repository.
+The full model is released under Apache-2.0, with the upstream Qwen license included. The [Qwen3-0.6B model card](https://huggingface.co/Qwen/Qwen3-0.6B) lists Apache-2.0. The [Spider dataset](https://huggingface.co/datasets/xlangai/spider) and its [SQLite mirror](https://huggingface.co/datasets/HAL-9001/spider-databases) list CC BY-SA 4.0. Preserve upstream notices and dataset attribution when distributing artifacts. No Spider data is redistributed in the full model repository.
 
 ---
 

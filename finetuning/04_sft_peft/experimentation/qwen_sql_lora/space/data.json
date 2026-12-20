@@ -1,0 +1,42 @@
+{
+  "project": "qwen3-sql-sft",
+  "author": "Akshay Redekar",
+  "model": "Qwen/Qwen3-0.6B",
+  "dataset": "xlangai/spider",
+  "results_600": {
+    "n": 600,
+    "databases": 20,
+    "base": { "correct": 222, "accuracy": 37.0, "valid_sql": 71.0, "wilson": [33.2, 40.9] },
+    "sft": { "correct": 345, "accuracy": 57.5, "valid_sql": 81.0, "wilson": [53.5, 61.4] },
+    "gain_pp": 20.5,
+    "relative_pct": 55.4,
+    "mcnemar": { "fixes": 149, "regressions": 26, "p": 3.690921048448798e-22 }
+  },
+  "results_200_matched": {
+    "n": 200,
+    "base": { "correct": 78, "accuracy": 39.0, "wilson": [32.5, 45.9] },
+    "adapter_1k": { "correct": 102, "accuracy": 51.0, "wilson": [44.1, 57.8] },
+    "adapter_3k": { "correct": 122, "accuracy": 61.0, "wilson": [54.1, 67.5] },
+    "gain_3k_vs_1k_pp": 10.0,
+    "relative_pct": 19.6,
+    "mcnemar": { "fixes": 26, "regressions": 6, "p": 0.0005350527353584766 }
+  },
+  "training": {
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "epochs": 2,
+    "lr": 0.0002,
+    "schedule": "cosine",
+    "warmup_ratio": 0.05,
+    "batch_size": 1,
+    "grad_accum": 16,
+    "max_length": 4096,
+    "precision": "BF16",
+    "seed": 42,
+    "hardware": "NVIDIA L4",
+    "runtime_minutes": 34.52,
+    "peak_vram_gb": 5.58,
+    "final_val_loss": 0.3205
+  }
+}

@@ -1,0 +1,12 @@
+/*
+ * Qwen3 SQL SFT write-up — supplementary styles.
+ * Primary styling is embedded in index.html (matching the reference Space pattern).
+ * This file holds only overrides and print styles.
+ */
+
+@media print {
+  .topbar { position: static; }
+  .copy-md-btn, .copy-btn, .nav-links { display: none; }
+  body { background: #fff; color: #000; }
+  .container { max-width: 100%; padding: 0; }
+}
