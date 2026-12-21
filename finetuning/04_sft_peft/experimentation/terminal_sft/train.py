@@ -170,7 +170,7 @@ def main():
         torch_dtype=torch.bfloat16,
         attn_implementation="sdpa",
     )
-    model.gradient_checkpointing_enable()
+    model.activation_checkpointing_enable()
     model.config.use_cache = False
 
     lora = LoraConfig(
@@ -186,8 +186,13 @@ def main():
     # this, no gradient reaches the LoRA layers (the old script got it free
     # from the Trainer; a manual loop must call it explicitly).
     model.enable_input_require_grads()
+    # The transformers 5 checkpoint wrapper only activates when the module is
+    # in training mode; from_pretrained leaves the model in eval mode, which
+    # silently disabled checkpointing and OOMed on the first long row.
+    model.train()
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     log(f"trainable parameters: {trainable:,}")
+    log(f"VRAM after load: {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB")
 
     total_steps = len(rendered) * epochs
     warmup = max(1, int(total_steps * training["warmup_ratio"]))
@@ -238,7 +243,8 @@ def main():
                           "elapsed_s": round(elapsed, 1)}
                 with open(metrics_path, "a", encoding="utf-8") as handle:
                     handle.write(json.dumps(record) + "\n")
-                log(f"step {step}/{total_steps} loss {record['loss']} elapsed {elapsed:.0f}s")
+                log(f"step {step}/{total_steps} loss {record['loss']} elapsed {elapsed:.0f}s "
+                    f"peak VRAM {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB")
             step += 1
 
     log("saving adapter")

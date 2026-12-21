@@ -18,8 +18,9 @@ Commands:
                 record the pinned revision in data/hf_data_revision.txt
   smoke-train   20 rows x 2 epochs + adapter save + reload check
   smoke-eval    20 rows, mode both (base then adapter, one model load)
-  train         reduced training run (--rows, --epochs)
-  eval          reduced eval run, mode both (--rows, --adapter-run-id)
+  train         full training run, 1000 rows by default (--rows, --epochs)
+  eval          paired eval run, 100 rows by default, mode both
+                (--rows, --adapter-run-id)
   status        reconcile the spend ledger with actual job durations
   report        paired base vs SFT loss comparison from the runs repo
 
@@ -78,7 +79,7 @@ def save_ledger(ledger):
 
 
 def reserved_total(ledger):
-    return sum(job["reserved_usd"] for job in ledger["jobs"])
+    return sum(job.get("actual_usd", job["reserved_usd"]) for job in ledger["jobs"])
 
 
 def build_command(config, script, script_args, revision):
@@ -122,6 +123,10 @@ def submit(config, args, name, script, script_args, timeout_s, revision):
         log(f"DRY RUN - reserved cost ${reserved:.2f}, nothing submitted")
         return 0
     api = HfApi()
+    from huggingface_hub import get_token
+    token = get_token()
+    if not token:
+        raise ValueError("no HF token found locally; run `hf auth login` first")
     job = api.run_job(
         image=hf["image"],
         command=command,
@@ -129,6 +134,7 @@ def submit(config, args, name, script, script_args, timeout_s, revision):
         timeout=timeout_s,
         name=name,
         env={"USE_HUB_KERNELS": "NO"},
+        secrets={"HF_TOKEN": token},
         token=True,
         namespace=hf["namespace"],
     )
@@ -183,16 +189,15 @@ def cmd_status(config, args):
     ledger = load_ledger(config)
     for job in ledger["jobs"]:
         try:
-            info = api.inspect_job(job["job_id"], namespace=config["hf"]["namespace"])
-            job["status"] = getattr(info, "status", str(info)) if not isinstance(info, dict) else info.get("status", "?")
-            raw = info if isinstance(info, dict) else getattr(info, "model_dump", lambda: {})()
-            durations = raw.get("durations") or {}
-            running = durations.get("running_secs") or durations.get("runningSeconds")
-            if running:
+            info = api.inspect_job(job_id=job["job_id"], namespace=config["hf"]["namespace"])
+            stage = str(getattr(info.status, "stage", info.status))
+            job["status"] = stage
+            running = getattr(info.durations, "running_secs", None)
+            if running and stage in {"COMPLETED", "CANCELED", "ERROR", "DELETED"}:
                 job["actual_s"] = running
                 job["actual_usd"] = round(job["rate_per_hour"] * running / 3600, 4)
         except Exception as exc:
-            job["status"] = f"inspect failed: {type(exc).__name__}"
+            job["status"] = f"inspect failed: {type(exc).__name__}: {exc}"
     save_ledger(ledger)
     spent = sum(job.get("actual_usd", job["reserved_usd"]) for job in ledger["jobs"])
     log(f"ledger: {len(ledger['jobs'])} jobs; spent/reserved ${spent:.2f} of "
@@ -296,7 +301,7 @@ def main():
         timeout = args.timeout or int((LOAD_S + 2 * 20 * EVAL_S_PER_ROW * MARGIN + 300))
         return submit(config, args, run_id, "evaluate.py", script_args, timeout, revision)
     if args.command == "train":
-        rows = args.rows or 120
+        rows = args.rows or 1000
         run_id = f"train-{rows}r{args.epochs}e"
         max_seconds = int(LOAD_S + rows * args.epochs * TRAIN_S_PER_ROW * MARGIN)
         script_args = common + ["--rows", str(rows), "--epochs", str(args.epochs),
@@ -304,7 +309,7 @@ def main():
         timeout = args.timeout or int(max_seconds + RELOAD_S + 300)
         return submit(config, args, run_id, "train.py", script_args, timeout, revision)
     if args.command == "eval":
-        rows = args.rows or 200
+        rows = args.rows or 100
         adapter_run = args.adapter_run_id
         if not adapter_run:
             raise ValueError("eval needs --adapter-run-id <train run id>")
