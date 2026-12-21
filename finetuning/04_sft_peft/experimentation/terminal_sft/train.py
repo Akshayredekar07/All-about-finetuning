@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("USE_HUB_KERNELS", "NO")
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 
 def log(message):
@@ -87,6 +88,39 @@ def render_rows(tokenizer, records, kwargs, hard_cap):
         rendered.append({"input_ids": input_ids, "labels": labels,
                          "trial_name": record.get("trial_name", "")})
     return rendered, skipped
+
+
+def chunked_loss(logits, labels, chunk_size=1024):
+    """Mean cross-entropy over supervised tokens, in checkpointed sequence chunks.
+
+    The stock ForCausalLMLoss upcasts the full [tokens, vocab] logits to fp32
+    (13 GB at 16k tokens with this 202k vocab) plus an equal log-softmax
+    buffer, which OOMs the A100 on long rows. Checkpointing each chunk saves
+    only its inputs, so the fp32 buffers exist one chunk at a time during
+    both forward and backward. Mathematically identical to the stock mean
+    over non-ignored tokens: same next-token pairing, same sum / count.
+    """
+    import torch.nn.functional as F
+    from torch.utils.checkpoint import checkpoint
+    vocab_size = logits.shape[-1]
+    shift_logits = logits[:, :-1, :]
+    shift_labels = labels[:, 1:]
+    supervised = int((shift_labels != -100).sum())
+    if supervised == 0:
+        raise ValueError("row has no supervised tokens")
+
+    def chunk_sum(chunk_logits, chunk_labels):
+        return F.cross_entropy(chunk_logits.float().reshape(-1, vocab_size),
+                               chunk_labels.reshape(-1),
+                               ignore_index=-100, reduction="sum")
+
+    total = None
+    for start in range(0, shift_logits.shape[1], chunk_size):
+        end = min(start + chunk_size, shift_logits.shape[1])
+        value = checkpoint(chunk_sum, shift_logits[:, start:end, :],
+                           shift_labels[:, start:end], use_reentrant=False)
+        total = value if total is None else total + value
+    return total / supervised
 
 
 def dry_run(config, args):
@@ -229,8 +263,9 @@ def main():
             for group in optimizer.param_groups:
                 group["lr"] = lr_at(step)
             with torch.autocast("cuda", dtype=torch.bfloat16):
-                outputs = model(input_ids=input_ids, labels=labels)
-                loss = outputs.loss / training["gradient_accumulation_steps"]
+                outputs = model(input_ids=input_ids)
+                row_loss = chunked_loss(outputs.logits, labels)
+                loss = row_loss / training["gradient_accumulation_steps"]
             loss.backward()
             if (step + 1) % training["gradient_accumulation_steps"] == 0:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -238,7 +273,7 @@ def main():
                 optimizer.zero_grad()
             if step % training["logging_steps"] == 0:
                 elapsed = time.time() - started
-                record = {"step": step, "epoch": epoch, "loss": round(outputs.loss.item(), 4),
+                record = {"step": step, "epoch": epoch, "loss": round(row_loss.item(), 4),
                           "lr": round(optimizer.param_groups[0]["lr"], 8),
                           "elapsed_s": round(elapsed, 1)}
                 with open(metrics_path, "a", encoding="utf-8") as handle:
@@ -265,9 +300,11 @@ def main():
     reloaded = PeftModel.from_pretrained(base, "adapter")
     row = rendered[0]
     with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
-        out = reloaded(input_ids=torch.tensor([row["input_ids"]], device="cuda"),
-                       labels=torch.tensor([row["labels"]], device="cuda"))
-    log(f"reload OK: forward loss {out.loss.item():.4f}")
+        reload_ids = torch.tensor([row["input_ids"]], device="cuda")
+        reload_labels = torch.tensor([row["labels"]], device="cuda")
+        reload_logits = reloaded(input_ids=reload_ids).logits
+        reload_loss = chunked_loss(reload_logits, reload_labels)
+    log(f"reload OK: forward loss {reload_loss.item():.4f}")
 
     summary = {
         "steps": step,
@@ -275,7 +312,7 @@ def main():
         "epochs": epochs,
         "elapsed_s": round(time.time() - started, 1),
         "reload_check": "passed",
-        "final_loss": round(out.loss.item(), 4),
+        "final_loss": round(reload_loss.item(), 4),
         "run_id": run_id,
         "config_model": config["model"]["name"],
         "config_model_revision": config["model"]["revision"],
