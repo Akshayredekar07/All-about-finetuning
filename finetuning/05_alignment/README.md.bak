@@ -1,0 +1,143 @@
+# **Stage 05: Alignment and Post-Training**
+
+*SFT teaches what a good answer looks like. Alignment teaches the ordering between good and bad. RL teaches from the model's own attempts, scored by something checkable.*
+
+**Full roadmap:** [`roadmap-nov2026/Stage 05 - Alignment and Post-Training.md`](../../roadmap-nov2026/Stage%2005%20-%20Alignment%20and%20Post-Training.md)
+
+**Libraries:** `trl` (DPO, KTO, GRPO, RLOO, Reward, Distillation), `peft`, `verl`, `OpenRLHF`, `SkyRL`
+
+**Exit criterion:** One preference-optimized checkpoint and one RL checkpoint, each with a held-out win rate, a capability regression table, and a written answer to "what went wrong."
+
+---
+
+## **Learning Order**
+
+### **Step 1: Read the roadmap** (free)
+
+Read the full roadmap file first. It contains the complete curriculum — decision tables, math, code, labs, pitfalls, and acceptance gates.
+
+### **Step 2: Concept notes** (free)
+
+Work through the notes in order. Each maps to a roadmap section.
+
+| Note | Roadmap section | Topic |
+|---|---|---|
+| `00-index.md` | — | Scope map |
+| `01-why-alignment.md` | §1, §3.1 | What alignment is, SFT vs preference vs RL |
+| `02-preference-optimization.md` | §3 | DPO, IPO, KTO, SimPO, ORPO, iterative DPO |
+| `03-dpo-math.md` | §3.2-3.5 | Bradley-Terry, DPO loss, worked example, code |
+| `04-grpo.md` | §4.2-4.7 | PPO vs GRPO, group-relative advantages, code |
+| `05-reasoning-rl.md` | §4.8, §5, §6 | RLVR, DAPO/Dr.GRPO/GSPO, verifier design |
+| `06-distillation.md` | §7 | Teacher-student, KL objective, calibration caveats |
+| `07-gradient-free.md` | §8 | QES, evolution strategies, no backprop |
+| `08-choosing-a-method.md` | §2, §4.9 | Decision tables: which method for which situation |
+| `09-pitfalls.md` | §13 | Known failure modes and mitigations |
+| `10-preflight-checklist.md` | §14-15 | Pre-flight questions and acceptance gate |
+
+### **Step 3: Build projects** (GPU cost)
+
+| Order | Project | Folder | Roadmap lab | Cost estimate |
+|---|---|---|---|---|
+| 1 | DPO on your SFT model | `preference/` | Lab 1: DPO from Scratch | ~$5-15 |
+| 2 | Preference data audit | `preference/` | Lab 2: Pairwise Data Audit | free |
+| 3 | GRPO on a verifiable task | `reasoning_rl/` | Lab 3: GRPO on GSM8K | ~$10-25 |
+| 4 | Reward-hacking audit | `reasoning_rl/` | Lab 4: Reward-Hacking Audit | free |
+| 5 | Distillation project | `distillation/` | Lab 5: Distillation | ~$5-10 |
+
+### **Step 4: Gradient-free** (lowest priority)
+
+Read `notes/07-gradient-free.md`. QES is a weekend-project-level experiment — no backprop, works in quantized environments.
+
+---
+
+## **Decision Table** (from roadmap §2)
+
+| Situation | Method | Why |
+|---|---|---|
+| Format, style, instruction-following | SFT (Stage 04) | Imitation is enough |
+| Clean preference pairs | **DPO** | The default alignment move |
+| Noisy preference pairs | IPO | MSE loss bounds the margin |
+| Binary feedback, no pairs | KTO | Works on thumbs-up style labels |
+| Memory-bound, no reference model | SimPO | Half the memory |
+| One stage for SFT + preference | ORPO | Combined loss |
+| Static preference data saturated | Iterative DPO | Re-label with the current policy |
+| Reasoning with a programmatic verifier | **GRPO / RLVR** | Learns from its own attempts |
+| Human-feedback legacy pipeline | PPO | Still works, but TRL removed its trainer |
+| Reward hacking detected | Rule-based RLVR + KL constraint | Learned rewards are gameable |
+| Smaller model at same quality | Distillation | Compression, not new behavior |
+
+---
+
+## **TRL Trainer Stability** (from roadmap §3.8)
+
+| Stable | Experimental (`trl.experimental`) | Removed |
+|---|---|---|
+| `SFTTrainer`, `DPOTrainer`, `KTOTrainer` | `ORPOTrainer`, `CPOTrainer` | `PPOTrainer` |
+| `RewardTrainer`, `RLOOTrainer` | `IPOTrainer`, `GKDTrainer` | |
+| `GRPOTrainer`, Distillation trainer | | |
+
+Pin versions before a long run. A minor TRL bump can delete an experimental trainer.
+
+---
+
+## **Folder Structure**
+
+```
+05_alignment/
+  README.md                  # this file
+  notes/                     # concept notes (read first, maps to roadmap)
+    00-index.md
+    01-why-alignment.md
+    02-preference-optimization.md
+    03-dpo-math.md
+    04-grpo.md
+    05-reasoning-rl.md
+    06-distillation.md
+    07-gradient-free.md
+    08-choosing-a-method.md
+    09-pitfalls.md
+    10-preflight-checklist.md
+  preference/                # DPO/IPO/KTO/SimPO/ORPO projects (Labs 1-2)
+  reasoning_rl/              # GRPO/RLVR projects (Labs 3-4)
+  distillation/              # Teacher-student projects (Lab 5)
+  gradient_free/             # QES experiments
+  labs/                      # Jupyter notebooks
+  configs/                   # Training configs
+  results/                   # Experiment results
+```
+
+---
+
+## **Prerequisites from Stage 04**
+
+- [x] A trained SFT checkpoint (Qwen3-SQL LoRA from Project 1)
+- [x] LoRA/QLoRA understanding (Stage 04 notes 02-06)
+- [x] Chat templates and assistant-only loss (Stage 04 notes 01, 07)
+- [ ] A task with a way to judge "good vs bad" (needed for DPO) or a programmatic verifier (needed for GRPO)
+
+---
+
+## **Consensus Pipeline** (from roadmap §4.10)
+
+```
+1. SFT (QLoRA/LoRA) on 10K-100K high-quality instructions     [Stage 04 — done]
+2. DPO or GRPO on top of the SFT checkpoint                    [Stage 05 — here]
+3. Optional iterative DPO to refine preferences
+4. Merge LoRA, quantize, serve                                  [Stage 10]
+```
+
+**No RL works without a seeded SFT base.**
+
+---
+
+## **Key Papers**
+
+| Method | Paper | Link |
+|---|---|---|
+| DPO | Rafailov et al., 2023 | arXiv:2305.18290 |
+| GRPO | Shao et al. (DeepSeekMath), 2024 | arXiv:2402.03300 |
+| DeepSeek-R1 | Guo et al., 2025 | arXiv:2501.12948 |
+| PPO | Schulman et al., 2017 | arXiv:1707.06347 |
+| KTO | Ethayarajh et al., 2024 | arXiv:2402.01306 |
+| SimPO | Meng et al., 2024 | arXiv:2405.14734 |
+| ORPO | Hong et al., 2024 | arXiv:2403.07691 |
