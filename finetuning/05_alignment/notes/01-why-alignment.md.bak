@@ -1,0 +1,64 @@
+# **01 — Why Alignment**
+
+## **The gap SFT leaves**
+
+SFT teaches a model to imitate demonstrations. Give it 1,000 examples of good SQL and it learns to write SQL. But imitation has limits:
+
+- **It can't express preferences.** SFT shows one "correct" answer. It can't learn "this answer is better than that one" when both are plausible.
+- **It can't use negative signals.** SFT has no concept of "don't do this." Every training example pushes the model toward something, never away from something.
+- **It can't optimize for verifiable outcomes.** SFT imitates; it doesn't try different approaches and keep what works.
+
+Alignment methods close these gaps.
+
+## **The post-training pipeline**
+
+Modern LLM training has three stages:
+
+```
+1. Pre-training    → learn language, facts, reasoning patterns (trillions of tokens)
+2. SFT             → learn to follow instructions, adopt a format (thousands of examples)
+3. Alignment       → learn preferences, reasoning, safety (pairs or rewards)
+```
+
+Stage 04 covered step 2. Stage 05 covers step 3.
+
+## **Two families of alignment**
+
+### **Preference-based (offline)**
+
+You provide pairs: "for this prompt, answer A is better than answer B." The model learns to increase the probability of A and decrease B. No rollouts during training — the data is fixed.
+
+- **Methods:** DPO, ORPO, KTO, IPO
+- **Data:** `(prompt, chosen, rejected)` or `(prompt, good/bad)`
+- **Best for:** style, helpfulness, format, safety
+
+### **RL-based (online)**
+
+The model generates answers during training, a reward function scores them, and the model updates to produce higher-scoring answers. Rollouts happen during training.
+
+- **Methods:** PPO, GRPO, REINFORCE
+- **Data:** prompts + a reward function (human model, or programmatic verifier)
+- **Best for:** reasoning, math, code — tasks with verifiable outcomes
+
+## **Where each method sits**
+
+```
+Signal strength:     weak ←────────────────→ strong
+                     |                        |
+SFT ───────────── DPO ───────────── GRPO ───────────── PPO
+"imitate this"   "prefer A over B"  "maximize reward"  "maximize reward
+                                                  "  with critic"
+Offline ←────────────────────────────────────────→ Online
+(runs fast,         (generates rollouts
+ cheap)              during training)
+```
+
+## **Key insight: match the method to your signal**
+
+| Your situation | Method |
+|---|---|
+| "I have pairs of good/bad answers" | DPO |
+| "I have binary good/bad labels (no pairs)" | KTO |
+| "I have a programmatic verifier (SQL executes, math is correct)" | GRPO |
+| "I have a big model whose outputs I want to copy" | Distillation |
+| "I have a trained reward model and lots of compute" | PPO (legacy) |
