@@ -4,9 +4,9 @@ Subcommands (run from the project directory):
   fetch         download raw parquet subsets, benchmark prompts, and the
                 Terminus 2 parser and template at the pinned revisions
   stats         length statistics on a sample, before any filtering
-  prepare       gate 1: full scan, every rejection reason counted, leak
+  prepare       data prep: full scan, every rejection reason counted, leak
                 check, length filter, task-group train/val split
-  check-format  gate 2: rendered rows carry the Terminus 2 template,
+  check-format  format check: rendered rows carry the Terminus 2 template,
                 assistant turns parse with the real Terminus 2 parser, and
                 labels cover assistant turns only
 
@@ -88,15 +88,28 @@ def canary_patterns(config):
 
 
 def iter_rows(config, limit=0):
-    """Stream rows from the local parquet mirrors, tagged with their subset."""
+    """Stream rows round-robin across the configured subset files.
+
+    Round-robin keeps a capped scan proportional across subsets: reading
+    files sequentially would fill a small scan_limit from the first file
+    only and silently drop the other subsets.
+    """
     raw_dir = Path(config["data"]["raw_dir"])
-    scanned = 0
+    active = []
     for subset in config["data"]["subsets"]:
         path = raw_dir / f"{subset}.parquet"
         if not path.exists():
             raise FileNotFoundError(f"{path} is missing; run: python data.py fetch")
-        parquet = pq.ParquetFile(path)
-        for batch in parquet.iter_batches(batch_size=64):
+        active.append((subset, pq.ParquetFile(path).iter_batches(batch_size=64)))
+    scanned = 0
+    while active:
+        for entry in list(active):
+            subset, batches = entry
+            try:
+                batch = next(batches)
+            except StopIteration:
+                active.remove(entry)
+                continue
             for row in batch.to_pylist():
                 yield {
                     "subset": subset,
@@ -216,7 +229,7 @@ def independent_mask(tokenizer, messages, kwargs):
     The Muse template renders `<|begin_of_text|>` then one
     `<|start|>role[<space>to=recipient]<|message|>content<end>` block per
     message, and escapes `<|` inside content, so blocks tokenize separately
-    and concatenate exactly. Used to verify the native mask in gate 2.
+    and concatenate exactly. Used to verify the native mask in the format check.
     """
     text = tokenizer.apply_chat_template(messages, tokenize=False, **kwargs)
     bos = "<|begin_of_text|>"
@@ -470,14 +483,14 @@ def cmd_prepare(config, limit, workers):
                              benchmark_grams, ngram_size)
     report = build_report(config, counts, lengths, overlap_examples,
                           first_error, split)
-    report_path = prepared_dir / "gate1_report.json"
+    report_path = prepared_dir / "prep_report.json"
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print_report(report, max_length)
-    passed = report["gate1"]["passed"]
+    passed = report["prep"]["passed"]
     print(DIVIDER)
     verdict = "PASS" if passed else "FAIL"
-    print(f"GATE 1 {verdict}: {counts['accepted']} rows fit {max_length} tokens "
-          f"(minimum {config['gates']['gate1_min_rows']}); accepted-set overlap "
+    print(f"DATA PREP {verdict}: {counts['accepted']} rows fit {max_length} tokens "
+          f"(minimum {config['prep']['min_pool_rows']}); accepted-set overlap "
           f"with benchmark prompts: {split['accepted_overlap']}; "
           f"accepted-set canary hits: {split['accepted_canary']}")
     print(f"report: {report_path}")
@@ -549,7 +562,7 @@ def split_candidates(candidates_path, prepared_dir, config, patterns,
 
 
 def build_report(config, counts, lengths, overlap_examples, first_error, split):
-    min_rows = config["gates"]["gate1_min_rows"]
+    min_rows = config["prep"]["min_pool_rows"]
     passed = (counts["accepted"] >= min_rows
               and split["accepted_overlap"] == 0
               and split["accepted_canary"] == 0)
@@ -561,7 +574,7 @@ def build_report(config, counts, lengths, overlap_examples, first_error, split):
         "overlap_examples": overlap_examples,
         "first_encode_error": first_error,
         "split": split,
-        "gate1": {
+        "prep": {
             "min_rows": min_rows,
             "accepted": counts["accepted"],
             "accepted_overlap": split["accepted_overlap"],
@@ -573,7 +586,7 @@ def build_report(config, counts, lengths, overlap_examples, first_error, split):
 
 def print_report(report, max_length):
     print(DIVIDER)
-    print("Gate 1 data report")
+    print("Data prep report")
     print(DIVIDER)
     for reason, count in sorted(report["counts"].items()):
         print(f"{reason}: {count}")
@@ -601,20 +614,22 @@ def load_parser(config):
     if not parser_path.exists():
         raise FileNotFoundError(f"{parser_path} is missing; run: python data.py fetch")
     spec = importlib.util.spec_from_file_location("terminus_json_plain_parser", parser_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load parser module from {parser_path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.TerminusJSONPlainParser()
 
 
 def cmd_check_format(config, rows):
-    """Gate 2: format spec match, real parser stats, assistant-only labels.
+    """Format check: format spec match, real parser stats, assistant-only labels.
 
     Pass criteria: every sampled row's first user message carries the current
     Terminus 2 format specification (template text up to the IMPORTANT
     section), the native assistant mask equals an independently derived mask,
     and labels are non--100 exactly on assistant spans.
 
-    Parser statistics are reported, not gated: the corpus was collected
+    Parser statistics are reported, not pass/fail criteria: the corpus was collected
     on-policy, so some assistant turns are ones the real parser rejected and
     the agent recovered from. Whether those rows should train is a user
     decision, surfaced in the report.
@@ -678,7 +693,7 @@ def cmd_check_format(config, rows):
         counts["final_turn_ok" if not final.error else "final_turn_error"] += 1
 
     print(DIVIDER)
-    print(f"Gate 2 format report ({examined} rows)")
+    print(f"Format check report ({examined} rows)")
     print(DIVIDER)
     for reason, count in sorted(counts.items()):
         print(f"{reason}: {count}")
@@ -695,24 +710,123 @@ def cmd_check_format(config, rows):
               and counts["mask_match"] == rows
               and counts["labels_assistant_only"] == rows)
     print(DIVIDER)
-    print(f"GATE 2 {'PASS' if passed else 'FAIL'}: {examined} rows rendered, format spec "
+    print(f"FORMAT CHECK {'PASS' if passed else 'FAIL'}: {examined} rows rendered, format spec "
           f"matches {counts['format_spec_match']}, mask matches {counts['mask_match']}, "
           f"labels assistant-only {counts['labels_assistant_only']}; parser stats above "
           f"are informational (see docstring)")
     return 0 if passed else 1
 
 
+def cmd_sample(config, train_rows, eval_rows):
+    """Sample disjoint train/eval sets from the data prep accepted pool.
+
+    Confirmed design: 1000 SFT training rows and 1000 held-out eval rows.
+    Groups (subset, task) stay on one side so no task leaks across the
+    split. Each side only takes rows within its configured token cap
+    (sft.train_row_max_tokens / sft.eval_row_max_tokens), which is the
+    credit control. Eval is teacher-forced loss of base vs SFT on the
+    same rows.
+    """
+    data_cfg = config["data"]
+    sft_cfg = config["sft"]
+    pool_path = Path(data_cfg["prepared_dir"]) / "candidates.parquet"
+    if not pool_path.exists():
+        raise FileNotFoundError(f"{pool_path} is missing; run: python data.py prepare")
+    out_dir = Path(sft_cfg["out_dir"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    train_n = train_rows or sft_cfg["train_rows"]
+    eval_n = eval_rows or sft_cfg["eval_rows"]
+    seed = sft_cfg["seed"]
+    caps = {"train": sft_cfg["train_row_max_tokens"], "eval": sft_cfg["eval_row_max_tokens"]}
+    patterns = canary_patterns(config)
+    benchmark_grams = load_benchmark_ngrams(config)
+    ngram_size = config["benchmark"]["leak_ngram"]
+
+    groups = {"train": Counter(), "eval": Counter()}
+    total = 0
+    for batch in pq.ParquetFile(pool_path).iter_batches(
+            batch_size=256, columns=["subset", "task", "trial_name", "num_tokens"]):
+        for row in batch.to_pylist():
+            total += 1
+            for side in ("train", "eval"):
+                if row["num_tokens"] <= caps[side]:
+                    groups[side][group_key(row)] += 1
+
+    rng = random.Random(seed)
+    keys = sorted(set(groups["train"]) | set(groups["eval"]))
+    rng.shuffle(keys)
+    side_keys = {"train": set(), "eval": set()}
+    side_counts = {"train": 0, "eval": 0}
+    targets = {"eval": eval_n, "train": train_n}
+    for key in keys:
+        for side in ("eval", "train"):
+            if side_counts[side] < targets[side] and key in groups[side]:
+                side_keys[side].add(key)
+                side_counts[side] += groups[side][key]
+                break
+
+    train_path = out_dir / "train.parquet"
+    eval_path = out_dir / "eval.parquet"
+    writers = {"train": pq.ParquetWriter(train_path, CANDIDATE_SCHEMA),
+               "eval": pq.ParquetWriter(eval_path, CANDIDATE_SCHEMA)}
+    stats = {"train": Counter(), "eval": Counter()}
+    lengths = {"train": [], "eval": []}
+    leak = Counter()
+    for batch in pq.ParquetFile(pool_path).iter_batches(batch_size=128):
+        rows = batch.to_pylist()
+        parts = {"train": [], "eval": []}
+        for row in rows:
+            key = group_key(row)
+            for side in ("train", "eval"):
+                if key in side_keys[side] and row["num_tokens"] <= caps[side]:
+                    messages = row["messages"]
+                    if find_canary(messages, patterns):
+                        leak[f"{side}_canary"] += 1
+                    if benchmark_overlap(extract_task_text(messages), benchmark_grams, ngram_size):
+                        leak[f"{side}_overlap"] += 1
+                    stats[side][row["subset"]] += 1
+                    lengths[side].append(row["num_tokens"])
+                    parts[side].append(row)
+                    break
+        for side in ("train", "eval"):
+            if parts[side]:
+                writers[side].write_table(pa.Table.from_pylist(parts[side], schema=CANDIDATE_SCHEMA))
+    for writer in writers.values():
+        writer.close()
+
+    print(DIVIDER)
+    print("SFT sample report")
+    print(DIVIDER)
+    print(f"accepted pool: {total} rows; caps: train<={caps['train']} eval<={caps['eval']} tokens")
+    for side, path in (("train", train_path), ("eval", eval_path)):
+        summary = length_summary(lengths[side])
+        print(f"{side}: {sum(stats[side].values())} rows {dict(stats[side])} -> {path}")
+        print(f"{side} length stats (tokens): min={summary['min']} p50={summary['p50']} "
+              f"p90={summary['p90']} max={summary['max']} mean={summary['mean']}")
+    print(f"leak re-check on sampled rows: {dict(leak) if leak else 'clean'}")
+    ok = (sum(stats["train"].values()) >= train_n
+          and sum(stats["eval"].values()) >= eval_n
+          and not leak)
+    print(DIVIDER)
+    print(f"SAMPLE {'OK' if ok else 'CHECK'}: train={sum(stats['train'].values())} "
+          f"eval={sum(stats['eval'].values())} disjoint by task group, seed={seed}")
+    return 0 if ok else 1
+
+
 def main():
     # Windows consoles default to cp1252, which cannot encode the dividers.
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["fetch", "stats", "prepare", "check-format"])
+    parser.add_argument("command", choices=["fetch", "stats", "prepare", "check-format", "sample"])
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--limit", type=int, default=0, help="scan at most this many rows")
     parser.add_argument("--workers", type=int, default=0, help="override config workers")
-    parser.add_argument("--rows", type=int, default=0, help="gate 2 sample size")
+    parser.add_argument("--rows", type=int, default=0, help="format check sample size")
+    parser.add_argument("--train-rows", type=int, default=0, help="override sft train rows")
+    parser.add_argument("--eval-rows", type=int, default=0, help="override sft eval rows")
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -725,7 +839,9 @@ def main():
     if args.command == "prepare":
         workers = args.workers or config["data"]["workers"]
         return cmd_prepare(config, args.limit, workers)
-    rows = args.rows or config["gates"]["gate2_sample_rows"]
+    if args.command == "sample":
+        return cmd_sample(config, args.train_rows, args.eval_rows)
+    rows = args.rows or config["format_check"]["sample_rows"]
     return cmd_check_format(config, rows)
 
 

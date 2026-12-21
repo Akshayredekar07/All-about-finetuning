@@ -23,14 +23,23 @@ data:
   subsets: [code, swe]
   raw_dir: data/raw
   prepared_dir: data/prepared
-  # Training context. Gate 1 counts rows whose rendered length fits this.
-  # train.py reads this same value; there is no second copy.
-  max_length: 32768
+  # Pool eligibility cap: rows up to this many rendered tokens enter the
+  # accepted pool (data prep) and can be sampled. Set to 256k so no row is
+  # excluded by an arbitrary cutoff; the model natively supports 1M and the
+  # longest row is 117,740 tokens, so at 256k every non-canary row is
+  # eligible. train.py reads this same value; there is no second copy.
+  # Cost control lives in sft.train_row_max_tokens / sft.eval_row_max_tokens,
+  # not here.
+  max_length: 262144
   val_fraction: 0.02
   seed: 42
   workers: 8
   stats_sample_rows: 200
-  scan_limit: 0 # 0 scans every row
+  # Scan cap. The confirmed design needs 1000 train + 1000 eval rows, so the
+  # scan stops after this many rows instead of reading the whole corpus.
+  # 8000 scanned rows yield roughly 6000 rows under the 32k sample caps,
+  # ample margin for the 2000 sampled rows. Raise it if the design grows.
+  scan_limit: 8000
 
 benchmark:
   dataset: terminal-bench/terminal-bench@4.1.0
@@ -51,7 +60,7 @@ agent:
   harbor_repo: harbor-framework/harbor
   harbor_revision: 36742e1723f8266add9a302756ebaa9bfff97a02
   # Static text of the Terminus 2 JSON prompt template; every training
-  # row's first user message must carry it (format gate).
+  # row's first user message must carry it (format check).
   template_marker: "Format your response as JSON"
   parser_source: src/harbor/agents/terminus_2/terminus_json_plain_parser.py
   template_source: src/harbor/agents/terminus_2/templates/terminus-json-plain.txt
@@ -64,8 +73,10 @@ training:
   lora_dropout: 0.05
   # Regex matched with re.fullmatch against module names. Restricted to the
   # language model: the vision tower also exposes q_proj-style names and
-  # must stay frozen for text-only terminal SFT.
-  target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj|gate_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+  # must stay frozen for text-only terminal SFT. This is the exact regex the
+  # old smoke run proved on A100 with this model (191.7M trainable params);
+  # self_attn.gate_proj is deliberately not adapted, matching that proof.
+  target_modules: 'model\.language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
   # Paper values, untuned for LoRA.
   learning_rate: 2.0e-5
   epochs: 2
@@ -76,17 +87,32 @@ training:
   seed: 42
 
 evaluation:
-  # One value feeds both the vLLM server (--max-model-len) and the client
-  # registry limit, so server and client can never disagree.
-  # Open question before gate 5: proposal says 40960 here vs 32768 training
-  # (data.max_length). The old failure trained at 4k and evaluated at 131k.
-  # Decide whether to unify these before any training run.
-  context_tokens: 40960
+  # Deferred Terminal-Bench agent evaluation setting. One value feeds both
+  # the vLLM server (--max-model-len) and the client registry limit
+  # (litellm max_input_tokens), so server and client can never disagree.
+  # Old failure being fixed here: the old attempt served 32768 and every
+  # agent trial died at 32769 input tokens (ContextWindowExceededError),
+  # burning credits; the old client registry also hardcoded 32768 as a
+  # fallback. This value must never be hardcoded anywhere else.
+  # The model natively supports max_position_embeddings 1048576 (1M), so
+  # 256k is supported. 256k is the practical ceiling for agent eval, not
+  # 1M: KV cache scales as seqs x context. The old H200 measured ~1.87M KV
+  # tokens total, so 256k allows about 6 concurrent sequences (6 x 256k =
+  # 1.57M, fits; 8 x 256k = 2.1M, does not). concurrency below must stay
+  # within that budget. 1M context would allow only 1 sequence.
+  # The confirmed 1000/1000 loss eval does not use this value: eval rows
+  # are rendered with the same 32k limit as training (data.max_length), so
+  # train and eval contexts are consistent by construction.
+  context_tokens: 262144
   repeats: 3
   max_turns: 50
   max_output_tokens: 8192
   temperature: 1.0
   top_p: 0.95
+  # Parallel task sandboxes for the deferred agent eval. Must fit the KV
+  # budget: concurrency x context_tokens <= GPU KV tokens (old H200:
+  # ~1.87M, so 6 x 256k = 1.57M fits, 8 x 256k does not). The old attempt
+  # also measured modal exec-status failures above 6 concurrent sandboxes.
   concurrency: 6
   timeout_seconds_per_repeat: 21600
   # Terminal-Bench 4.1 tasks need GPU sandboxes; the official docs use Modal.
@@ -95,15 +121,59 @@ evaluation:
   environment: modal
   inference_precision: bf16
 
-gates:
-  gate1_min_rows: 20000
-  gate2_sample_rows: 20
-  gate5_overfit_rows: 20
-  gate6_pilot_rows: 2000
+# Confirmed design (2026-12-21): SFT trains on 1000 rows sampled from the
+# data prep accepted pool; base and SFT are then evaluated on the same 1000
+# disjoint held-out eval rows with teacher-forced loss. Sampled by
+# `python data.py sample`. The Terminal-Bench agent evaluation is deferred.
+sft:
+  train_rows: 1000
+  eval_rows: 1000
+  seed: 42
+  out_dir: data/sft
+  # Per-side row length caps for the sampled sets, in rendered tokens.
+  # These are the credit and VRAM control. About 20% of pool rows exceed
+  # 32k tokens (longest 117,740); training 30B on those multiplies cost per
+  # row several times, which is how the old attempt burned credits. Capped
+  # at 16k for the a100-large 80 GB run: the old smoke peaked 29 GB at 4k
+  # tokens, so 16k rows keep activations inside 80 GB with checkpointing.
+  # Both sides use the same cap so train and eval length distributions
+  # match (fair comparison). Raise eval_row_max_tokens knowingly to measure
+  # long-context generalization; keep the train cap at or below it.
+  train_row_max_tokens: 16384
+  eval_row_max_tokens: 16384
+
+prep:
+  # Data prep passes when the accepted pool reaches this many rows and the
+  # accepted set has zero benchmark overlap and zero canary hits. Sized for
+  # the 1000/1000 sample with margin; raise it if the design grows.
+  min_pool_rows: 4000
+
+format_check:
+  sample_rows: 20
 
 decision_rule:
-  # Per task, pass = majority of repeats. Exact McNemar test on base vs SFT
-  # per-task outcomes. Claim a gain only if p < alpha. Always report wins,
-  # losses and spread.
-  repeats_for_majority: 3
-  mcnemar_alpha: 0.05
+  # Paired comparison on the same eval rows: teacher-forced loss of the base
+  # model, then of the SFT model. Report base loss, SFT loss, the delta,
+  # per-row wins, losses and spread. Claim an improvement only if the SFT
+  # mean loss is below the base mean loss; any significance threshold on top
+  # of that is an open question for the user.
+  eval: teacher_forced_loss
+  claim_requires: sft_mean_loss_below_base_mean_loss
+
+# HF Jobs execution. The job clones git_repo at git_revision (pinned commit,
+# never a generated bundle), downloads the sample data from data_repo at a
+# pinned revision, and uploads adapters and metrics to runs_repo. All three
+# repos are under the user's namespace; data_repo and runs_repo are private.
+# launch.py enforces budget_usd as a hard cap across all jobs (spend ledger
+# in data/spend.json, gitignored) and refuses any launch over the remainder.
+hf:
+  namespace: akshayredekar77
+  git_repo: https://github.com/Akshayredekar07/All-about-finetuning
+  git_revision: "" # filled at launch with the pushed commit sha; launch refuses empty
+  project_path: finetuning/04_sft_peft/experimentation/terminal_sft
+  data_repo: akshayredekar77/terminal-sft-data
+  data_revision: "" # filled by `python launch.py upload-data`
+  runs_repo: akshayredekar77/terminal-sft-runs
+  flavor: a100-large # 80 GB, $2.50/h; proven with this model in the old smoke
+  image: pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+  budget_usd: 7.0
