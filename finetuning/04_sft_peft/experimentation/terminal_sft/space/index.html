@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse Glimmer 1.5 30B Terminal SFT · -32.5% Loss with 1,000 Training Examples</title>
+<meta name="description" content="QLoRA fine-tuning of a 30B terminal-agent model on 1,000 rows, measured fairly against its base model: -32.5% mean loss on 100 held-out rows, 100 of 100 improved.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&family=Atkinson+Hyperlegible+Mono:wght@400;500&display=swap">
+<style>
+/* Hallmark · shape: Audit Trail · genre: modern-minimal · theme: Console (deal 1/3, seed write-up-terminal-agent-model-fine-tuning-2556·a5e2464c·2026-12-22·r0) · job: read · hero: Stage · nav: edge-aligned · footer: colophon · imagery: none, the readings are built from the page's own facts · signature: the paired loss reading, struck base over measured adapter · console: graphite · axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P_ H_ E_ S_ R_ V_ · weakest: H, the old head ran 12 words; now a seven-word fact head, listed in the handoff */
+:root {
+  color-scheme: dark;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-3xl: 2.441rem;
+  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem); --text-display: clamp(2.75rem, 5vw + 1rem, 5.25rem);
+  --text-section: clamp(2rem, 2.5vw + 1rem, 3.5rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --dur-micro: 120ms; --dur-short: 220ms;
+  --container: 1080px; --gutter: 64px; --gap-columns: 32px; --section-gap: 144px; --section-gap-s: 120px;
+  --color-paper: oklch(17% 0.008 250); --color-paper-2: oklch(21% 0.009 250); --color-paper-3: oklch(13.5% 0.007 250);
+  --color-ink: oklch(95% 0.005 250); --color-ink-2: oklch(83% 0.008 250); --color-muted: oklch(71% 0.01 250);
+  --color-rule: oklch(31% 0.01 250); --color-rule-2: oklch(42% 0.012 250);
+  --color-accent: oklch(82% 0.15 80); --color-accent-ink: oklch(18% 0.04 75); --color-accent-soft: oklch(29% 0.05 80); --color-focus: oklch(82% 0.15 80);
+  --color-cool: oklch(77% 0.12 245); --color-cool-soft: oklch(29% 0.05 245);
+  --color-ok: oklch(76% 0.15 150); --color-ok-soft: oklch(24.5% 0.03 150);
+  --font-display: "Host Grotesk", ui-sans-serif, system-ui, sans-serif; --font-body: var(--font-display);
+  --font-outlier: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --radius-card: 10px; --radius-pill: 6px; --rule-hair: 1px;
+  --tracking-display: -0.03em;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--color-paper); overflow-x: clip; scroll-padding-top: 80px; scrollbar-color: var(--color-rule-2) var(--color-paper); }
+body {
+  background: var(--color-paper); color: var(--color-ink-2);
+  font-family: var(--font-body); font-size: var(--text-md); line-height: 1.65;
+  overflow-x: clip; -webkit-font-smoothing: antialiased; text-wrap: pretty;
+}
+h1, h2, h3 {
+  font-family: var(--font-display); font-weight: 500; letter-spacing: var(--tracking-display);
+  line-height: 1.05; color: var(--color-ink); text-wrap: balance;
+  overflow-wrap: break-word; min-width: 0;
+}
+h1 { font-size: var(--text-display-s); max-width: 20ch; }
+h2 { font-size: var(--text-section); max-width: 30ch; }
+h3 { font-size: var(--text-title); max-width: 40ch; }
+p { margin: var(--space-md) 0; max-width: 72ch; }
+strong { color: var(--color-ink-2); font-weight: 500; }
+a { color: var(--color-ink-2); text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 3px; }
+a:hover { color: var(--color-accent); text-decoration-color: var(--color-accent); }
+a:active { color: var(--color-accent); opacity: 0.8; }
+a:focus-visible, .btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+code, .mono { font-family: var(--font-outlier); font-size: 0.88em; }
+::selection { background: color-mix(in oklab, var(--color-accent) 25%, transparent); }
+
+.topbar {
+  position: sticky; top: 0; z-index: 300;
+  background: var(--color-paper); border-bottom: var(--rule-hair) solid var(--color-rule);
+  min-height: 64px; padding: var(--space-sm) 0;
+}
+.topbar .bar {
+  max-width: var(--container); margin: 0 auto; padding-inline: var(--gutter);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg);
+  min-width: 0;
+}
+.topbar .brand { color: var(--color-ink); font-weight: 500; font-size: var(--text-sm); white-space: nowrap; }
+.topbar nav { display: flex; gap: var(--space-lg); overflow-x: auto; }
+.topbar nav a {
+  color: var(--color-muted); text-decoration: none; font-size: var(--text-sm);
+  white-space: nowrap; padding: var(--space-2xs) 0;
+}
+.topbar nav a:hover { color: var(--color-ink); }
+.topbar nav a:active { color: var(--color-accent); }
+
+.container { max-width: var(--container); margin: 0 auto; padding-inline: var(--gutter); }
+
+.hero {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-2xl); align-items: center;
+  min-height: calc(100svh - 64px); padding-block: var(--space-2xl);
+}
+.hero__text { grid-column: 1 / 6; min-width: 0; }
+.hero__text .lead { color: var(--color-ink-2); font-size: var(--text-lead); line-height: 1.5; margin: var(--space-lg) 0; max-width: 40ch; }
+.hero__actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; margin-top: var(--space-xl); }
+.hero__panel { grid-column: 7 / 13; min-width: 0; }
+
+.btn {
+  display: inline-block; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill);
+  padding: var(--space-sm) var(--space-lg); background: var(--color-paper-2); color: var(--color-ink);
+  font-family: var(--font-body); font-weight: 500; font-size: var(--text-sm); text-decoration: none;
+  cursor: pointer;
+}
+.btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
+.btn:hover { border-color: var(--color-rule-2); color: var(--color-ink); text-decoration: none; }
+.btn--primary:hover { background: var(--color-accent); color: var(--color-accent-ink); opacity: 0.9; }
+.btn:active { opacity: 0.8; }
+
+.reading {
+  background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card); padding: var(--space-xl);
+}
+.reading .label { font-size: var(--text-sm); color: var(--color-muted); }
+.reading .base {
+  font-family: var(--font-outlier); font-size: var(--text-xl); color: var(--color-muted);
+  text-decoration: line-through; text-decoration-color: var(--color-rule-2);
+  font-variant-numeric: tabular-nums; margin-top: var(--space-lg);
+}
+.reading .value {
+  font-family: var(--font-outlier); font-weight: 400; letter-spacing: -0.04em; line-height: 1;
+  font-size: clamp(2.5rem, 5vw, 4rem); color: var(--color-ink);
+  font-variant-numeric: tabular-nums slashed-zero; overflow-wrap: break-word;
+}
+.reading .delta { font-family: var(--font-outlier); font-size: var(--text-md); color: var(--color-ok); margin-top: var(--space-md); font-variant-numeric: tabular-nums; }
+.reading .caption { font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-sm); }
+
+.section {
+  background: var(--color-paper-2); color: var(--color-ink-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  padding: var(--space-2xl);
+  margin-block: var(--space-xl);
+}
+.section > .head { margin-bottom: var(--space-xl); }
+
+.figures {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: var(--rule-hair) solid var(--color-rule); border-bottom: var(--rule-hair) solid var(--color-rule);
+  margin: var(--space-2xl) 0;
+}
+.figures .fig { padding: var(--space-lg) var(--space-lg) var(--space-lg) 0; min-width: 0; overflow-wrap: break-word; }
+.figures .fig + .fig { border-left: var(--rule-hair) solid var(--color-rule); padding-left: var(--space-lg); }
+.figures .value { font-family: var(--font-outlier); font-size: var(--text-2xl); color: var(--color-ink); font-variant-numeric: tabular-nums slashed-zero; }
+.figures .value.good { color: var(--color-ok); }
+.figures .label { font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-xs); line-height: 1.5; }
+
+table { width: 100%; border-collapse: collapse; margin: var(--space-xl) 0; font-size: var(--text-sm); }
+th, td { text-align: left; padding: var(--space-sm) var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); }
+th { color: var(--color-muted); font-weight: 500; font-size: var(--text-sm); white-space: nowrap; }
+td { color: var(--color-ink-2); }
+td.num, th.num { text-align: right; font-family: var(--font-outlier); font-variant-numeric: tabular-nums; }
+tr.highlight td { color: var(--color-ok); }
+
+.well {
+  background: var(--color-paper-3); color: var(--color-ink-2);
+  border-radius: var(--radius-pill); padding: var(--space-xl); margin: var(--space-xl) 0;
+}
+.well.chart svg { width: 100%; height: auto; display: block; }
+.chart .axis-label { fill: var(--color-muted); font-size: 13px; font-family: var(--font-body); }
+.chart .row-label { fill: var(--color-ink-2); font-size: 13px; font-family: var(--font-body); }
+.chart .value-label { font-size: 14px; font-family: var(--font-outlier); font-variant-numeric: tabular-nums; }
+.chart .tick { stroke: var(--color-rule); }
+.chart .tick-label { fill: var(--color-muted); font-size: 11px; font-family: var(--font-outlier); }
+.chart .bar-base { fill: var(--color-cool); opacity: 0.85; }
+.chart .bar-sft { fill: var(--color-ok); opacity: 0.9; }
+.chart .track { fill: var(--color-rule); }
+
+.note {
+  background: var(--color-paper-3);
+  border-radius: var(--radius-pill); padding: var(--space-lg) var(--space-xl);
+  color: var(--color-muted); font-size: var(--text-sm); margin: var(--space-xl) 0; max-width: 72ch;
+}
+.note strong { color: var(--color-ink-2); }
+
+ul, ol { margin: var(--space-md) 0 var(--space-md) var(--space-lg); max-width: 72ch; }
+li { margin: var(--space-xs) 0; }
+li::marker { color: var(--color-rule-2); }
+
+pre {
+  background: var(--color-paper-3);
+  border-radius: var(--radius-pill); padding: var(--space-lg) var(--space-xl); overflow-x: auto;
+  font-family: var(--font-outlier); font-size: var(--text-sm); line-height: 1.6; color: var(--color-ink-2);
+  margin: var(--space-lg) 0; max-width: 72ch;
+}
+
+.rows { border-top: var(--rule-hair) solid var(--color-rule); }
+.rows .row { padding: var(--space-xl) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
+.rows .row h3 { margin-bottom: var(--space-sm); }
+.rows .row p { margin: var(--space-xs) 0 0; }
+
+footer {
+  border-top: var(--rule-hair) solid var(--color-rule);
+  margin-top: var(--space-2xl);
+  padding: var(--space-xl) 0 var(--space-2xl); color: var(--color-muted); font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  a, .btn, .topbar nav a { transition: color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), opacity var(--dur-micro) var(--ease-out), text-decoration-color var(--dur-short) var(--ease-out); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none; animation: none; }
+}
+
+@media (max-width: 60rem) {
+  :root { --gutter: 24px; --section-gap: 96px; }
+  .hero { grid-template-columns: 1fr; min-height: 0; gap: var(--space-xl); padding-block: var(--space-xl); }
+  .hero__text, .hero__panel { grid-column: 1 / -1; }
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .figures .fig { padding: var(--space-md) var(--space-md) var(--space-md) 0; }
+  .figures .fig + .fig { border-left: none; padding-left: 0; }
+  .topbar { flex-wrap: nowrap; }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="bar">
+    <span class="brand">Muse Glimmer Terminal SFT</span>
+    <nav aria-label="Sections">
+      <a href="#results">Results</a>
+      <a href="#training">Training</a>
+      <a href="#data">Data</a>
+      <a href="#engineering">Engineering</a>
+      <a href="#limitations">Limitations</a>
+      <a href="#reproduce">Reproduce</a>
+      <a href="#links">Links</a>
+    </nav>
+  </div>
+</header>
+<main class="container">
+
+  <section class="hero" aria-label="Summary">
+    <div class="hero__text">
+      <h1>-32.5% loss on 100 held-out rows</h1>
+      <p class="lead">QLoRA on a 30B terminal agent, measured against its base model.</p>
+      <div class="hero__actions">
+        <a class="btn btn--primary" href="#results">Read the results</a>
+        <a class="btn" href="#reproduce">Reproduce</a>
+      </div>
+    </div>
+    <div class="hero__panel">
+      <div class="reading">
+        <div class="label">Mean teacher-forced loss, 100 shared rows</div>
+        <div class="base">0.7232 base zero-shot</div>
+        <div class="value">0.4884</div>
+        <div class="delta">-32.5% · 100/100 rows improved</div>
+        <div class="caption">Same rows, same rendering, one model load; only the adapter weights differ.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="results" aria-labelledby="results-h">
+    <div class="head"><h2 id="results-h">Results on 100 held-out rows</h2></div>
+    <p>The base model (zero-shot) and the fine-tuned adapter were evaluated on the <strong>same 100 held-out rows</strong>, disjoint from the 1,000 training rows and leak-checked against Terminal-Bench 4.1. The metric is teacher-forced mean loss over assistant tokens only, with byte-identical rendering on both sides. The base was evaluated first, then the adapter was attached to the same loaded model, so nothing differs between the two passes except the weights.</p>
+
+    <div class="figures" role="group" aria-label="Key figures">
+      <div class="fig"><div class="value">0.7232</div><div class="label">Base model mean loss, 100 held-out rows</div></div>
+      <div class="fig"><div class="value good">0.4884</div><div class="label">SFT adapter mean loss, same 100 rows</div></div>
+      <div class="fig"><div class="value good">-32.5%</div><div class="label">Relative loss reduction, delta -0.2348</div></div>
+      <div class="fig"><div class="value good">100/100</div><div class="label">Rows improved, 0 regressed, 0 ties</div></div>
+      <div class="fig"><div class="value">1.6e-30</div><div class="label">Sign test p-value, paired t = -37.4 (df 99)</div></div>
+    </div>
+
+    <table>
+      <tr><th>Model</th><th class="num">Mean loss</th><th class="num">Median loss</th><th class="num">Rows improved</th></tr>
+      <tr><td>Base model, zero-shot</td><td class="num">0.7232</td><td class="num">0.7163</td><td class="num">-</td></tr>
+      <tr class="highlight"><td>Muse Glimmer 1.5 30B + Terminal SFT adapter</td><td class="num">0.4884</td><td class="num">0.4830</td><td class="num">100 / 100</td></tr>
+    </table>
+
+    <div class="well chart">
+      <svg viewBox="0 0 760 260" role="img" aria-label="Mean loss comparison bar chart">
+        <text class="axis-label" x="0" y="20">Mean teacher-forced loss (lower is better), 100 shared rows</text>
+        <text class="row-label" x="60" y="70">Base zero-shot</text>
+        <rect class="track" x="200" y="52" width="470" height="30" rx="4"/>
+        <rect class="bar-base" x="200" y="52" width="470" height="30" rx="4"/>
+        <text class="value-label" x="682" y="72" fill="var(--color-ink)">0.7232</text>
+        <text class="row-label" x="60" y="130">SFT adapter (1k x 2 epochs)</text>
+        <rect class="track" x="200" y="112" width="317" height="30" rx="4"/>
+        <rect class="bar-sft" x="200" y="112" width="317" height="30" rx="4"/>
+        <text class="value-label" x="529" y="132" fill="var(--color-ok)">0.4884</text>
+        <line class="tick" x1="200" y1="160" x2="200" y2="180"/>
+        <text class="tick-label" x="200" y="200">0.0</text>
+        <text class="tick-label" x="640" y="200">0.75</text>
+        <text class="axis-label" x="200" y="236" fill="var(--color-ok)">Every one of the 100 rows improved (smallest gain -0.118, largest -0.610; delta stdev 0.063).</text>
+      </svg>
+    </div>
+
+    <p>Gains hold across row lengths: rows up to 8k tokens improved by -0.29 mean delta (n=34), rows over 8k by -0.21 (n=66). The largest gains land on rows where the base model was weakest (worst base row: 1.27 to 0.66), the classic fine-tuning pattern. Per-row losses for both models are published in the model repository under <code>evidence/</code>.</p>
+
+    <div class="note"><strong>Metric honesty:</strong> this is teacher-forced loss on held-out rows from the same corpus distribution. It is not task accuracy and not a Terminal-Bench agent benchmark score; that evaluation is deferred. Loss is not convertible to an accuracy percentage.</div>
+  </section>
+
+  <section class="section" id="training" aria-labelledby="training-h">
+    <div class="head"><h2 id="training-h">Training configuration</h2></div>
+    <table>
+      <tr><th>Property</th><th>Value</th></tr>
+      <tr><td>Base model</td><td><span class="mono">meta-models/Muse-Glimmer-1.5-30B</span> @ 4bc2b405, text-only (vision stack frozen)</td></tr>
+      <tr><td>Method</td><td>QLoRA: NF4 4bit base, double quantization, bf16 compute; LoRA r=32, alpha=64, dropout=0.05</td></tr>
+      <tr><td>Trainable parameters</td><td>191,692,800 (attention q/k/v/o + MLP gate/up/down, language model layers only)</td></tr>
+      <tr><td>Training data</td><td>1,000 rows (704 code / 296 SWE), rows capped at 16,384 rendered tokens</td></tr>
+      <tr><td>Objective</td><td>Assistant-turn tokens only (native chat-template assistant mask)</td></tr>
+      <tr><td>Optimizer</td><td>AdamW, lr 2e-5, 3% warmup, cosine decay, batch 1, grad accum 16, seed 42</td></tr>
+      <tr><td>Schedule</td><td>2 epochs, 2,000 steps, completed in full</td></tr>
+      <tr><td>Hardware</td><td>1x NVIDIA H200 141GB on HF Jobs, 4.23 h, peak VRAM 65.7 GiB</td></tr>
+      <tr><td>Cost</td><td>$23.91 total experiment spend against a $30 hard cap</td></tr>
+    </table>
+  </section>
+
+  <section class="section" id="data" aria-labelledby="data-h">
+    <div class="head"><h2 id="data-h">Data and eval design</h2></div>
+    <ul>
+      <li>Source: <span class="mono">nvidia/Nemotron-Terminal-Corpus</span> @ 67a3e039 (code and SWE adapter rows, terminus-2 format).</li>
+      <li>63,621 rows scanned; 50,289 accepted at a 32k token limit; length statistics printed before any filtering (the old attempt lost 96.9% of rows to a silent 4096 cap).</li>
+      <li>1,000 train + 1,000 eval rows sampled disjoint (seed 42); 100 eval rows used. Train and eval rendering byte-identical (pinned template kwargs).</li>
+      <li>Leak checks against Terminal-Bench 4.1: 0 14-gram overlaps with benchmark task prompts; benchmark canary GUID rows excluded.</li>
+      <li>Eval context consistent with training context (16k row cap both sides), fixing the old attempt’s train-4k / eval-131k mismatch.</li>
+    </ul>
+  </section>
+
+  <section class="section" id="engineering" aria-labelledby="engineering-h">
+    <div class="head"><h2 id="engineering-h">Two bugs found and fixed</h2></div>
+    <div class="rows">
+      <div class="row">
+        <h3>Silent gradient-checkpointing failure (transformers 5)</h3>
+        <p>The training loop never called <code>model.train()</code>, so the model stayed in eval mode. The transformers 5 checkpoint wrapper only activates when a module is in training mode, so checkpointing silently never engaged and the first long row OOMed at 79 GB. Fixed with <code>model.train()</code> plus the non-deprecated <code>activation_checkpointing_enable()</code>, verified on a tiny same-architecture model (flags and forward/backward checked).</p>
+      </div>
+      <div class="row">
+        <h3>Loss-computation OOM on long rows</h3>
+        <p>The stock <code>ForCausalLMLoss</code> upcasts the full [tokens x 202k vocab] logits to fp32 (13 GB at 16k tokens, plus an equal log-softmax buffer), which OOMs an 80GB GPU. Replaced with a chunked loss: checkpointed 1024-token sequence chunks keep one chunk’s fp32 buffers alive at a time. Verified gradient-identical to the stock loss (bit-exact gradients on every LoRA parameter) before being trusted with a paid run.</p>
+      </div>
+      <div class="row">
+        <h3>Budget and reproducibility engineering</h3>
+        <p>Every launch reserves cost against a local ledger with a hard cap; a duplicate $25.83 submission was refused automatically. Jobs clone the git repo at a pinned commit (never a source bundle), data at a pinned revision, and canceled jobs are reconciled against actual durations.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="limitations" aria-labelledby="limitations-h">
+    <div class="head"><h2 id="limitations-h">Limitations</h2></div>
+    <ul>
+      <li>In-domain teacher-forced loss, not an agent benchmark; Terminal-Bench 4.1 agent evaluation is deferred.</li>
+      <li>Single training run of 1,000 rows; no scaling curve.</li>
+      <li>Loss is not task accuracy; no generation-based eval was run.</li>
+      <li>Text-only SFT; the vision stack was frozen throughout.</li>
+    </ul>
+  </section>
+
+  <section class="section" id="reproduce" aria-labelledby="reproduce-h">
+    <div class="head"><h2 id="reproduce-h">Reproduce</h2></div>
+    <p>The full pipeline lives in <span class="mono">finetuning/04_sft_peft/experimentation/terminal_sft</span> of the linked GitHub repository, at commit 403c1803. Stages: <span class="mono">data.py</span> (fetch, stats, prepare, sample, leak check), <span class="mono">train.py</span> (QLoRA loop, adapter save and reload check), <span class="mono">evaluate.py</span> (paired teacher-forced loss, one model load), <span class="mono">launch.py</span> (HF Jobs submission with budget ledger).</p>
+    <pre>pinned revisions
+  base model:    4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa
+  dataset:       67a3e039a1b07079c04dcf9d0d03fc5798e24fd9
+  sampled data:  76fe6f40c03bc80c5c1f60fb7c82d60ff7fe9f00
+  code:          403c18037b9712be2cbd5e6074cd85d36b636ddb</pre>
+  </section>
+
+  <section class="section" id="links" aria-labelledby="links-h">
+    <div class="head"><h2 id="links-h">Links and attribution</h2></div>
+    <ul>
+      <li>Adapter weights and evidence: <a href="https://huggingface.co/akshayredekar77/muse-glimmer-1.5-30b-terminal-sft-lora">akshayredekar77/muse-glimmer-1.5-30b-terminal-sft-lora</a></li>
+      <li>Base model: <a href="https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B">meta-models/Muse-Glimmer-1.5-30B</a> (apache-2.0)</li>
+      <li>Dataset: <a href="https://huggingface.co/datasets/nvidia/Nemotron-Terminal-Corpus">nvidia/Nemotron-Terminal-Corpus</a></li>
+      <li>Code: <a href="https://github.com/Akshayredekar07/All-about-finetuning">github.com/Akshayredekar07/All-about-finetuning</a></li>
+    </ul>
+  </section>
+
+  <footer>
+    Write-up for the Muse Glimmer 1.5 30B terminal-agent QLoRA SFT experiment, December 2026. All numbers measured, artifacts linked above.
+  </footer>
+</main>
+</body>
+</html>

@@ -38,14 +38,15 @@ from pathlib import Path
 LEDGER_PATH = Path("data/spend.json")
 DATA_REVISION_PATH = Path("data/hf_data_revision.txt")
 
-# Cost model constants (estimates, refined by the smoke run's real numbers).
-# Old smoke measured 4.5 s/row at 4k tokens on A100; sample rows average
-# ~10.5k tokens, so ~12 s/row train and ~4 s/row eval-forward are extrapolations.
-LOAD_S = 600          # model download + load per job
-RELOAD_S = 600        # train.py reload check loads the base again
-TRAIN_S_PER_ROW = 12
+# Cost model constants, refined with the smoke run's real measurements:
+# 40 steps in 799 s on rows averaging 12.0k tokens, eval 3.9 s/row/mode.
+# Train time scales with tokens at ~0.00166 s/token; the pool average row is
+# 10.5k tokens, so ~17.4 s/row at the pool average.
+LOAD_S = 300          # tokenizer + data + model download + load per job
+RELOAD_S = 300        # train.py reload check loads the base again
+TRAIN_S_PER_ROW = 18
 EVAL_S_PER_ROW = 4
-MARGIN = 1.3
+MARGIN = 1.15
 
 
 def log(message):
@@ -69,7 +70,10 @@ def flavor_rate_per_hour(flavor):
 
 def load_ledger(config):
     if LEDGER_PATH.exists():
-        return json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+        ledger = json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+        # config is the source of truth for the cap; the ledger keeps the jobs
+        ledger["budget_usd"] = config["hf"]["budget_usd"]
+        return ledger
     return {"budget_usd": config["hf"]["budget_usd"], "jobs": []}
 
 
@@ -193,6 +197,8 @@ def cmd_status(config, args):
             stage = str(getattr(info.status, "stage", info.status))
             job["status"] = stage
             running = getattr(info.durations, "running_secs", None)
+            if running is None and getattr(info, "finished_at", None) and getattr(info, "started_at", None):
+                running = (info.finished_at - info.started_at).total_seconds()
             if running and stage in {"COMPLETED", "CANCELED", "ERROR", "DELETED"}:
                 job["actual_s"] = running
                 job["actual_usd"] = round(job["rate_per_hour"] * running / 3600, 4)
@@ -267,6 +273,7 @@ def main():
     parser.add_argument("--base-run", default="", help="eval run id for report")
     parser.add_argument("--sft-run", default="", help="eval run id for report")
     parser.add_argument("--timeout", type=int, default=0, help="override job timeout seconds")
+    parser.add_argument("--max-seconds", type=int, default=0, help="override the script wall cap")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -303,7 +310,7 @@ def main():
     if args.command == "train":
         rows = args.rows or 1000
         run_id = f"train-{rows}r{args.epochs}e"
-        max_seconds = int(LOAD_S + rows * args.epochs * TRAIN_S_PER_ROW * MARGIN)
+        max_seconds = args.max_seconds or int(LOAD_S + rows * args.epochs * TRAIN_S_PER_ROW * MARGIN)
         script_args = common + ["--rows", str(rows), "--epochs", str(args.epochs),
                                 "--run-id", run_id, "--max-seconds", str(max_seconds)]
         timeout = args.timeout or int(max_seconds + RELOAD_S + 300)
@@ -314,7 +321,7 @@ def main():
         if not adapter_run:
             raise ValueError("eval needs --adapter-run-id <train run id>")
         run_id = f"eval-{rows}r"
-        max_seconds = int(LOAD_S + 2 * rows * EVAL_S_PER_ROW * MARGIN)
+        max_seconds = args.max_seconds or int(LOAD_S + 2 * rows * EVAL_S_PER_ROW * MARGIN)
         script_args = common + ["--mode", "both", "--rows", str(rows), "--run-id", run_id,
                                 "--adapter-repo", hf["runs_repo"],
                                 "--adapter-path", f"runs/{adapter_run}/adapter",
