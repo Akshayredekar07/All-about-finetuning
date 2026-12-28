@@ -1,0 +1,34 @@
+{
+  "vocab_size": 34,
+  "n_params": 810368,
+  "four_models": {
+    "policy": "trainable",
+    "reference": "frozen",
+    "reward": "rule-based: contains 'once'",
+    "critic": "shared trunk, value head"
+  },
+  "n_prompts": 8,
+  "sample_rollout": {
+    "prompt": "Once upon a time",
+    "response": "fcsrmgkSWkaOEObOv\nbaTauWHfaiyTkA",
+    "reward": 1.0
+  },
+  "gae_example": {
+    "seq_len": 47,
+    "terminal_reward": 1.0,
+    "mean_advantage": 0.40929797291755676,
+    "std_advantage": 0.6559016108512878
+  },
+  "clip_eps": 0.2,
+  "training": {
+    "n_iterations": 30,
+    "initial_reward": 1.0,
+    "final_reward": 1.0,
+    "final_kl": 0.9638692885637283,
+    "final_clip_frac": 0.4375000074505806
+  },
+  "samples": "see cell output",
+  "timestamp": "2026-12-28T13:39:22.719184+00:00",
+  "device": "cpu",
+  "torch_version": "2.15.0+cpu"
+}
