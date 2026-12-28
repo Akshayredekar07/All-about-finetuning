@@ -1,0 +1,11 @@
+{
+  "namespace": "akshayredekar77",
+  "git_repo": "https://github.com/Akshayredekar07/All-about-finetuning",
+  "project_path": "finetuning/05_alignment/labs/03_dpo",
+  "image": "pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime",
+  "flavor": "l4x1",
+  "budget_usd": 10.0,
+  "timeout_seconds": 1800,
+  "data_repo": "akshayredekar77/dpo-tool-data",
+  "runs_repo": "akshayredekar77/dpo-tool-runs"
+}

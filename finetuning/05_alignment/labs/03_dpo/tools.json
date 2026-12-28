@@ -1,0 +1,18 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "book_cab",
+      "description": "Book a cab.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "rider": {"type": "string"},
+          "destination": {"type": "string"},
+          "pickup_time": {"type": "string", "description": "ISO 8601 local time"}
+        },
+        "required": ["rider", "destination", "pickup_time"]
+      }
+    }
+  }
+]
