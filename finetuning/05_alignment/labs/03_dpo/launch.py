@@ -38,12 +38,18 @@ def build_command(config, args):
             argv += ['--' + key.replace('_', '-'), getattr(args, key)]
     script = '\n'.join([
         'set -eu',
-        'which git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git)',
+        'if ! command -v git >/dev/null 2>&1 || ! command -v gcc >/dev/null 2>&1; then',
+        '  apt-get update -qq',
+        '  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git build-essential',
+        'fi',
+        'export CC="$(command -v gcc)"',
+        '"$CC" --version | head -n 1',
         'git clone --quiet ' + shlex.quote(config['git_repo']) + ' /work/repo',
         'cd /work/repo',
         'git checkout --quiet ' + shlex.quote(args.revision),
         'cd ' + shlex.quote(config['project_path']),
         'pip install -q -r requirements.txt',
+        shlex.join(['python', '-c', "from triton.runtime import driver; print('Triton CUDA device:', driver.active.get_current_device())"]),
         shlex.join(argv),
     ])
     return ['bash', '-lc', script]
