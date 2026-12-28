@@ -7,6 +7,18 @@ import sys
 from pathlib import Path
 
 
+def preparation_command(args):
+    defaults = (8, 4, 2) if args.smoke else (1000, 200, 8)
+    command = ['prepare.py']
+    for key, default in zip(('train_prompts', 'val_prompts', 'samples'), defaults):
+        value = getattr(args, key, None)
+        value = default if value is None else value
+        if value <= 0:
+            raise ValueError(f'{key} must be positive')
+        command += ['--' + key.replace('_', '-'), str(value)]
+    return command
+
+
 def main():
     if not os.environ.get('HF_JOB_ID'):
         raise SystemExit('GPU stages require HF Jobs')
@@ -18,6 +30,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('stage', choices=['prepare', 'train', 'eval'])
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--train-prompts', type=int)
+    parser.add_argument('--val-prompts', type=int)
+    parser.add_argument('--samples', type=int)
     parser.add_argument('--data-revision')
     parser.add_argument('--adapter-revision')
     parser.add_argument('--adapter-run')
@@ -33,7 +48,7 @@ def main():
     Path('outputs/job.json').write_text(json.dumps({'job_id': run_id, 'arguments': vars(args), 'config': config}, indent=2))
     try:
         if args.stage == 'prepare':
-            run('prepare.py', '--train-prompts', '8' if args.smoke else '1000', '--val-prompts', '4' if args.smoke else '200', '--samples', '2' if args.smoke else '8')
+            run(*preparation_command(args))
             api.create_repo(config['data_repo'], repo_type='dataset', private=True, exist_ok=True)
             if not api.repo_info(config['data_repo'], repo_type='dataset').private:
                 raise RuntimeError('data repo must be private')

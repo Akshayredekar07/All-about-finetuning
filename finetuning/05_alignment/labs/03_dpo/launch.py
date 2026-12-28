@@ -36,6 +36,12 @@ def build_command(config, args):
     for key in ('data_revision', 'adapter_revision', 'adapter_run'):
         if getattr(args, key):
             argv += ['--' + key.replace('_', '-'), getattr(args, key)]
+    for key in ('train_prompts', 'val_prompts', 'samples'):
+        value = getattr(args, key, None)
+        if value is not None:
+            if args.stage != 'prepare' or value <= 0:
+                raise ValueError(f'--{key.replace("_", "-")} requires prepare and a positive integer')
+            argv += ['--' + key.replace('_', '-'), str(value)]
     script = '\n'.join([
         'set -eu',
         'if ! command -v git >/dev/null 2>&1 || ! command -v gcc >/dev/null 2>&1; then',
@@ -64,6 +70,10 @@ def main():
     parser.add_argument('--adapter-revision')
     parser.add_argument('--adapter-run')
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--train-prompts', type=int)
+    parser.add_argument('--val-prompts', type=int)
+    parser.add_argument('--samples', type=int)
+    parser.add_argument('--timeout', type=int, help='job timeout in seconds; reservation uses this value')
     parser.add_argument('--submit', action='store_true', help='actually submit; default only prints plan')
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text())
@@ -75,7 +85,7 @@ def main():
         check_source_access(HfApi())
         return
     command = build_command(config, args)
-    timeout = config['timeout_seconds']
+    timeout = args.timeout if args.timeout is not None else config['timeout_seconds']
     if not isinstance(timeout, int) or timeout <= 0:
         raise ValueError('timeout_seconds must be a positive integer')
     print(command[2], flush=True)
