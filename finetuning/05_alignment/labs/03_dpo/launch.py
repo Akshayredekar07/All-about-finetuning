@@ -10,6 +10,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 LEDGER = ROOT / 'data' / 'hf_spend.json'
+SOURCE_DATASET = 'Salesforce/xlam-function-calling-60k'
+
+
+def check_source_access(api, token=True):
+    print(f'Checking dataset access: https://huggingface.co/datasets/{SOURCE_DATASET}', flush=True)
+    api.auth_check(repo_id=SOURCE_DATASET, repo_type='dataset', token=token)
+    print('Dataset access check passed.', flush=True)
 
 
 def build_command(config, args):
@@ -44,7 +51,7 @@ def build_command(config, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=['prepare', 'train', 'eval', 'status'])
+    parser.add_argument('stage', choices=['prepare', 'train', 'eval', 'status', 'check-access'])
     parser.add_argument('--config', default=str(ROOT / 'hf_jobs.json'))
     parser.add_argument('--revision')
     parser.add_argument('--data-revision')
@@ -56,6 +63,10 @@ def main():
     config = json.loads(Path(args.config).read_text())
     if args.stage == 'status':
         print(LEDGER.read_text() if LEDGER.exists() else 'No reservations')
+        return
+    if args.stage == 'check-access':
+        from huggingface_hub import HfApi
+        check_source_access(HfApi())
         return
     command = build_command(config, args)
     timeout = config['timeout_seconds']
@@ -75,6 +86,8 @@ def main():
     if not token:
         raise ValueError('authenticate with hf auth login; never put tokens in config')
     api = HfApi()
+    if args.stage in {'prepare', 'eval'}:
+        check_source_access(api, token=token)
     if not args.smoke:
         # A completed GPU training smoke is required before any full stage.
         ledger = json.loads(LEDGER.read_text()) if LEDGER.exists() else []
