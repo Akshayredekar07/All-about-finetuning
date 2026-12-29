@@ -42,6 +42,17 @@ def build_command(config, args):
             if args.stage != 'prepare' or value <= 0:
                 raise ValueError(f'--{key.replace("_", "-")} requires prepare and a positive integer')
             argv += ['--' + key.replace('_', '-'), str(value)]
+    for key, stages in (("max_steps", {"train", "train-eval"}),
+                        ("learning_rate", {"train", "train-eval"}),
+                        ("eval_rows", {"eval", "train-eval"}),
+                        ("eval_batch_size", {"eval", "train-eval"})):
+        value = getattr(args, key, None)
+        if value is not None:
+            if args.stage not in stages or value <= 0 or not math.isfinite(value):
+                raise ValueError(f"--{key.replace('_', '-')} requires a compatible stage and positive finite value")
+            if args.smoke and key in {"max_steps", "eval_rows"}:
+                raise ValueError("use a regular bounded job instead of overriding smoke sizes")
+            argv += ["--" + key.replace("_", "-"), str(value)]
     script = '\n'.join([
         'set -eu',
         'if ! command -v git >/dev/null 2>&1 || ! command -v gcc >/dev/null 2>&1; then',
@@ -73,6 +84,10 @@ def main():
     parser.add_argument('--train-prompts', type=int)
     parser.add_argument('--val-prompts', type=int)
     parser.add_argument('--samples', type=int)
+    parser.add_argument('--max-steps', type=int)
+    parser.add_argument('--learning-rate', type=float)
+    parser.add_argument('--eval-rows', type=int)
+    parser.add_argument('--eval-batch-size', type=int)
     parser.add_argument('--timeout', type=int, help='job timeout in seconds; reservation uses this value')
     parser.add_argument('--submit', action='store_true', help='actually submit; default only prints plan')
     args = parser.parse_args()

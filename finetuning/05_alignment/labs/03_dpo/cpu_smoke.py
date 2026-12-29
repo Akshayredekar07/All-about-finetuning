@@ -39,7 +39,7 @@ def main():
     from train_dpo import main as train
     check_loss()
     previous_argv = sys.argv
-    sys.argv = ['train_dpo.py', '--model', str(model_dir), '--train-file', str(pairs), '--val-file', str(pairs), '--output', str(work / 'adapter'), '--max-steps', '2', '--accumulation', '1', '--max-length', '64']
+    sys.argv = ['train_dpo.py', '--allow-unversioned-data', '--model', str(model_dir), '--train-file', str(pairs), '--val-file', str(pairs), '--output', str(work / 'adapter'), '--max-steps', '2', '--accumulation', '1', '--max-length', '64']
     try:
         train()
     finally:

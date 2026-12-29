@@ -3,18 +3,13 @@
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 
 # Local checks must never claim a workstation GPU. HF Jobs sets HF_JOB_ID.
 if not os.environ.get("HF_JOB_ID"):
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
-import torch
-from datasets import load_dataset
 from dotenv import find_dotenv, load_dotenv
-from peft import PeftModel
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
 load_dotenv(find_dotenv())
 
@@ -25,24 +20,26 @@ MODEL = "Qwen/Qwen3.5-0.8B"
 DATASET = "Salesforce/xlam-function-calling-60k"
 SEED = 42
 
-CALL_RE = re.compile(r"<tool_call>\s*<function=([^>\n]+)>(.*?)</function>\s*</tool_call>", re.S)
-PARAM_RE = re.compile(r"<parameter=([^>\n]+)>\n?(.*?)\n?</parameter>", re.S)
-TYPE_MAP = {
-    "str": "string", "int": "integer", "float": "number",
-    "bool": "boolean", "list": "array", "dict": "object",
-}
+from tool_calls import (  # Re-export the versioned, CPU-only scoring API.
+    CALL_RE, PARAM_RE, TYPE_MAP, SCORING_VERSION, POLICIES, SchemaError,
+    CompletionError, canonical, classify, convert, keys_of, parse_calls,
+    render_call, render_calls, strip_eos, to_json_schema, validate_calls,
+)
+
+MODEL_REVISION = "2fc06364715b967f1860aea9cf38778875588b17"
+DATASET_REVISION = "26d14ebfe18b1f7b524bd39b404b50af5dc97866"
 
 
 # ── 1. Files ──
 def read_jsonl(path):
     with open(path, encoding="utf-8") as file:
-        return [json.loads(line) for line in file]
+        return [json.loads(line) for line in file if line.strip()]
 
 
 def write_jsonl(path, rows):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as file:
-        file.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+        file.writelines(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in rows)
 
 
 # ── 2. Dataset ──
@@ -57,106 +54,35 @@ def split_of(row, val_pct=4, test_pct=4):
     return "train"
 
 
-def to_json_schema(tool):
-    properties, required = {}, []
-    for name, spec in tool["parameters"].items():
-        raw = str(spec.get("type", "str")).lower()
-        base = raw.split(",")[0].split("[")[0].strip()
-        properties[name] = {
-            "type": TYPE_MAP.get(base, "string"),
-            "description": spec.get("description", ""),
-        }
-        if spec.get("required", "optional" not in raw):
-            required.append(name)
-    return {
-        "type": "function",
-        "function": {
-            "name": tool["name"],
-            "description": tool["description"],
-            "parameters": {"type": "object", "properties": properties, "required": required},
-        },
-    }
-
-
 def load_rows(split, limit):
-    data = load_dataset(DATASET, split="train")
+    from datasets import load_dataset
+    if limit <= 0:
+        raise ValueError("limit must be positive")
+    data = load_dataset(DATASET, revision=DATASET_REVISION, split="train")
     data = data.filter(lambda row: split_of(row) == split).shuffle(seed=SEED)
-    rows = []
-    for row in data.select(range(min(limit, len(data)))):
-        rows.append({
-            "id": row["id"],
-            "query": row["query"],
-            "tools": [to_json_schema(tool) for tool in json.loads(row["tools"])],
-            "gold": json.loads(row["answers"]),
-        })
+    rows, skipped = [], 0
+    for row in data:
+        try:
+            tools = [to_json_schema(tool) for tool in json.loads(row["tools"])]
+            if len({t["function"]["name"] for t in tools}) != len(tools):
+                raise SchemaError("duplicate function definitions")
+            gold = json.loads(row["answers"])
+            validate_calls(gold, tools)
+        except (SchemaError, KeyError, ValueError):
+            skipped += 1
+            continue
+        rows.append({"id": row["id"], "query": row["query"], "tools": tools, "gold": gold})
+        if len(rows) >= limit:
+            break
+    print(f"{split}: {len(rows)} valid source rows; {skipped} schema/reference rows skipped", flush=True)
+    if not rows:
+        raise ValueError(f"{split}: no valid source rows")
     return rows
-
-
-# ── 3. Tool-call scoring ──
-def convert(raw, json_type):
-    if json_type == "string":
-        return raw
-    if json_type == "boolean" and raw.strip().lower() in ("true", "false"):
-        return raw.strip().lower() == "true"
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return raw
-
-
-def parse_calls(text, tools):
-    types = {
-        tool["function"]["name"]: {
-            name: spec["type"]
-            for name, spec in tool["function"]["parameters"]["properties"].items()
-        }
-        for tool in tools
-    }
-    calls = []
-    for name, body in CALL_RE.findall(text):
-        name = name.strip()
-        arguments = {
-            key.strip(): convert(value, types.get(name, {}).get(key.strip(), "string"))
-            for key, value in PARAM_RE.findall(body)
-        }
-        calls.append({"name": name, "arguments": arguments})
-    return calls
-
-
-def canonical(value):
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        return " ".join(value.split()).casefold()
-    if isinstance(value, list):
-        return [canonical(item) for item in value]
-    if isinstance(value, dict):
-        return {key: canonical(item) for key, item in value.items()}
-    return value
-
-
-def keys_of(calls):
-    return sorted(
-        json.dumps([call["name"], canonical(call["arguments"])], sort_keys=True)
-        for call in calls
-    )
-
-
-def classify(text, gold, tools):
-    calls = parse_calls(text, tools)
-    if not calls:
-        if "<tool_call>" in text:
-            return "unparsable"
-        return "correct" if not gold else "no_call"
-    if sorted(c["name"] for c in calls) != sorted(c["name"] for c in gold):
-        return "wrong_function_or_count"
-    return "correct" if keys_of(calls) == keys_of(gold) else "wrong_arguments"
 
 
 # ── 4. Model ──
 def model_dtype():
+    import torch
     if not torch.cuda.is_available():
         return torch.float32
     return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
@@ -174,11 +100,15 @@ def align_generation_tokens(model, tokenizer):
 
 
 def load_model(model_path, adapter=None):
-    tokenizer = AutoTokenizer.from_pretrained(model_path)
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    revision = MODEL_REVISION if model_path == MODEL else None
+    tokenizer = AutoTokenizer.from_pretrained(model_path, revision=revision)
     tokenizer.padding_side = "left"
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForCausalLM.from_pretrained(model_path, dtype=model_dtype())
+    model = AutoModelForCausalLM.from_pretrained(model_path, revision=revision, dtype=model_dtype())
     if adapter:
         model = PeftModel.from_pretrained(model, adapter).merge_and_unload()
     align_generation_tokens(model, tokenizer)
@@ -193,4 +123,5 @@ def render_prompt(tokenizer, query, tools):
         tools=tools,
         tokenize=False,
         add_generation_prompt=True,
+        enable_thinking=False,
     )

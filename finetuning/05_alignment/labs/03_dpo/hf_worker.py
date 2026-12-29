@@ -19,11 +19,11 @@ def preparation_command(args):
     return command
 
 
-def evaluation_commands(adapter, smoke=False):
+def evaluation_commands(adapter, smoke=False, rows=None, batch_size=4):
     commands = []
     for name in ['base', 'dpo']:
-        argv = ['evaluate.py', 'run', '--name', name, '--batch-size', '1',
-                '--limit', '4' if smoke else '500']
+        argv = ['evaluate.py', 'run', '--name', name, '--batch-size', str(batch_size),
+                '--limit', str(rows if rows is not None else (4 if smoke else 500))]
         if name == 'dpo':
             argv += ['--adapter', adapter]
         commands.append(argv)
@@ -32,16 +32,24 @@ def evaluation_commands(adapter, smoke=False):
     return commands
 
 
-def run_training_workflow(args, run, checkpoint, reload_adapter):
+def training_command(args):
     argv = ['train_dpo.py']
     if args.smoke:
         argv += ['--max-steps', '2', '--accumulation', '1', '--max-length', '1024']
-    run(*argv)
+    if getattr(args, 'max_steps', None) is not None:
+        argv += ['--max-steps', str(args.max_steps)]
+    if getattr(args, 'learning_rate', None) is not None:
+        argv += ['--lr', str(args.learning_rate)]
+    return argv
+
+
+def run_training_workflow(args, run, checkpoint, reload_adapter):
+    run(*training_command(args))
     # Persist the trained adapter before reload/evaluation can fail or time out.
     checkpoint()
     reload_adapter()
     if args.stage == 'train-eval':
-        for command in evaluation_commands('outputs/dpo/final', args.smoke):
+        for command in evaluation_commands('outputs/dpo/final', args.smoke, getattr(args, 'eval_rows', None), getattr(args, 'eval_batch_size', None) or 4):
             run(*command)
 
 
@@ -59,6 +67,10 @@ def main():
     parser.add_argument('--train-prompts', type=int)
     parser.add_argument('--val-prompts', type=int)
     parser.add_argument('--samples', type=int)
+    parser.add_argument('--max-steps', type=int)
+    parser.add_argument('--learning-rate', type=float)
+    parser.add_argument('--eval-rows', type=int)
+    parser.add_argument('--eval-batch-size', type=int)
     parser.add_argument('--data-revision')
     parser.add_argument('--adapter-revision')
     parser.add_argument('--adapter-run')
@@ -109,7 +121,7 @@ def main():
         else:
             snapshot_download(config['runs_repo'], revision=args.adapter_revision, allow_patterns=[f'runs/{args.adapter_run}/outputs/dpo/final/*'], local_dir='downloaded')
             adapter = f'downloaded/runs/{args.adapter_run}/outputs/dpo/final'
-            for command in evaluation_commands(adapter, args.smoke):
+            for command in evaluation_commands(adapter, args.smoke, args.eval_rows, args.eval_batch_size or 4):
                 run(*command)
     finally:
         # Best effort on Python failures; a hard timeout can prevent this upload.

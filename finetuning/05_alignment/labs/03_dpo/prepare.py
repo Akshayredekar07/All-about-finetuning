@@ -10,64 +10,18 @@ import torch
 from tqdm import tqdm
 
 from common import (
-    DATA_DIR, MODEL, SEED, classify, keys_of, load_model, load_rows,
-    parse_calls, render_prompt, write_jsonl,
+    DATA_DIR, MODEL, MODEL_REVISION, DATASET_REVISION, SEED,
+    load_model, load_rows, render_prompt, write_jsonl,
 )
 
 
-# ── 1. Pair construction ──
-def render_call(call):
-    lines = [f"<function={call['name']}>"]
-    for name, value in call["arguments"].items():
-        is_nested = isinstance(value, (list, dict))
-        text = json.dumps(value, ensure_ascii=False) if is_nested else str(value)
-        lines.append(f"<parameter={name}>\n{text}\n</parameter>")
-    return "<tool_call>\n" + "\n".join(lines) + "\n</function>\n</tool_call>"
-
-
-def looks_acceptable(text, gold, tools):
-    # Flags answers that only add words to the gold value, for manual review
-    calls = parse_calls(text, tools)
-    if len(calls) != 1 or len(gold) != 1 or calls[0]["name"] != gold[0]["name"]:
-        return False
-    got, want = calls[0]["arguments"], gold[0]["arguments"]
-    if got.keys() != want.keys():
-        return False
-    return all(
-        set(str(want[key]).casefold().split()) <= set(str(got[key]).casefold().split())
-        for key in want
-    )
-
-
-def pairs_for(row, prompt, samples, end, per_prompt):
-    tools, gold = row["tools"], row["gold"]
-    labelled = [(text, classify(text, gold, tools)) for text in samples]
-    chosen = next(
-        (text for text, label in labelled if label == "correct"),
-        "\n".join(render_call(call) for call in gold),
-    )
-    pairs, review, seen = [], [], set()
-    for text, label in labelled:
-        if label == "correct":
-            continue
-        key = tuple(keys_of(parse_calls(text, tools))) or (label,)
-        if key in seen:
-            continue
-        seen.add(key)
-        item = {
-            "id": row["id"], "prompt": prompt, "chosen": chosen + end,
-            "rejected": text + end, "type": label,
-        }
-        if label == "wrong_arguments" and looks_acceptable(text, gold, tools):
-            review.append(item)
-        elif len(pairs) < per_prompt:
-            pairs.append(item)
-    return pairs, review
+from preference_data import decode_generation, pairs_for
+from tool_calls import render_call  # Public compatibility for lab examples.
 
 
 # ── 2. Sampling ──
 def build_split(model, tokenizer, split, args):
-    pairs, review = [], []
+    pairs, review, raw_records = [], [], []
     rows = load_rows(split, args.train_prompts if split == "train" else args.val_prompts)
     for row in tqdm(rows, desc=split):
         if not row["gold"]:
@@ -81,13 +35,22 @@ def build_split(model, tokenizer, split, args):
                 pad_token_id=tokenizer.pad_token_id,
             )
         new_tokens = generated[:, encoded["input_ids"].shape[1]:]
-        # Unfinished answers are dropped so they do not become false negatives
-        finished = [(ids == tokenizer.eos_token_id).any().item() for ids in new_tokens]
-        texts = tokenizer.batch_decode(new_tokens, skip_special_tokens=True)
-        samples = [text for text, done in zip(texts, finished) if done]
+        stop_ids = model.generation_config.eos_token_id
+        stop_ids = stop_ids if isinstance(stop_ids, list) else [stop_ids]
+        samples = []
+        raw_file = f"generations_{split}.jsonl"
+        for index, token_ids in enumerate(new_tokens.tolist()):
+            sample = decode_generation(tokenizer, token_ids, stop_ids)
+            sample["raw_file"] = raw_file
+            samples.append(sample)
+            raw_records.append({**sample, "id": row["id"], "sample_index": index,
+                                "model": args.model,
+                                "model_revision": MODEL_REVISION if args.model == MODEL else None,
+                                "dataset_revision": DATASET_REVISION})
         kept, held = pairs_for(row, prompt, samples, tokenizer.eos_token, args.per_prompt)
         pairs += kept
         review += held
+    write_jsonl(DATA_DIR / f"generations_{split}.jsonl", raw_records)
     return pairs, review
 
 

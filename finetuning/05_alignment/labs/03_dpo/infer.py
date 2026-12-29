@@ -6,7 +6,7 @@ import json
 import common  # Apply CPU-only local policy before importing torch.
 import torch
 
-from common import MODEL, ROOT, load_model, parse_calls, render_prompt
+from common import MODEL, ROOT, CompletionError, load_model, parse_calls, render_prompt
 
 
 def main():
@@ -32,7 +32,10 @@ def main():
     new_tokens = generated[0, encoded["input_ids"].shape[1]:]
     text = tokenizer.decode(new_tokens, skip_special_tokens=True)
     print(text)
-    print(f"parsed calls: {parse_calls(text, tools)}")
+    try:
+        print(f"parsed calls: {parse_calls(text, tools)}")
+    except CompletionError as exc:
+        print(f"unparsable completion: {exc}")
 
 
 if __name__ == "__main__":
