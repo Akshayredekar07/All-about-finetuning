@@ -162,6 +162,17 @@ def model_dtype():
     return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
 
 
+def align_generation_tokens(model, tokenizer):
+    """Stop at the chat template's EOS as well as existing model stop tokens."""
+    if tokenizer.eos_token_id is None:
+        raise ValueError("tokenizer must define an EOS token")
+    existing = model.generation_config.eos_token_id
+    stop_ids = existing if isinstance(existing, list) else ([] if existing is None else [existing])
+    stop_ids = list(dict.fromkeys([tokenizer.eos_token_id, *stop_ids]))
+    model.generation_config.eos_token_id = stop_ids[0] if len(stop_ids) == 1 else stop_ids
+    model.generation_config.pad_token_id = tokenizer.pad_token_id
+
+
 def load_model(model_path, adapter=None):
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     tokenizer.padding_side = "left"
@@ -170,6 +181,8 @@ def load_model(model_path, adapter=None):
     model = AutoModelForCausalLM.from_pretrained(model_path, dtype=model_dtype())
     if adapter:
         model = PeftModel.from_pretrained(model, adapter).merge_and_unload()
+    align_generation_tokens(model, tokenizer)
+    print(f"Generation EOS ids: {model.generation_config.eos_token_id}", flush=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     return model.to(device).eval(), tokenizer
 
