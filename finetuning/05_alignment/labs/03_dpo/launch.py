@@ -26,8 +26,8 @@ def build_command(config, args):
         value = getattr(args, name)
         if value and not re.fullmatch(r'[0-9a-f]{40}', value):
             raise ValueError(f'--{name.replace("_", "-")} must be a Hub commit SHA')
-    if args.stage == 'train' and not args.data_revision:
-        raise ValueError('train needs --data-revision from the prepare job')
+    if args.stage in {'train', 'train-eval'} and not args.data_revision:
+        raise ValueError('train/train-eval needs --data-revision from the prepare job')
     if args.stage == 'eval' and (not args.adapter_revision or not args.adapter_run):
         raise ValueError('eval needs --adapter-revision and --adapter-run')
     argv = ['python', '-u', 'hf_worker.py', args.stage]
@@ -63,7 +63,7 @@ def build_command(config, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=['prepare', 'train', 'eval', 'status', 'check-access'])
+    parser.add_argument('stage', choices=['prepare', 'train', 'train-eval', 'eval', 'status', 'check-access'])
     parser.add_argument('--config', default=str(ROOT / 'hf_jobs.json'))
     parser.add_argument('--revision')
     parser.add_argument('--data-revision')
@@ -102,7 +102,7 @@ def main():
     if not token:
         raise ValueError('authenticate with hf auth login; never put tokens in config')
     api = HfApi()
-    if args.stage in {'prepare', 'eval'}:
+    if args.stage in {'prepare', 'eval', 'train-eval'}:
         check_source_access(api, token=token)
     if not args.smoke:
         # A completed GPU training smoke is required before any full stage.
